@@ -6,6 +6,7 @@ import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { openDb, newInvite, TEXT_CAT, VOICE_CAT } from './db.mjs';
+import { makeExtra } from './extra.mjs';
 
 const scrypt = promisify(scryptCb);
 const PUB = fileURLToPath(new URL('./public/', import.meta.url));
@@ -19,7 +20,10 @@ const MAX_STORE = 400 << 20; // all uploads together, the container disk is smal
 const NAME_RE = /^[\p{L}\p{N}_.-]{2,24}$/u;
 const CH_RE = /^[\p{L}\p{N}_ -]{1,32}$/u;
 const GUILD_RE = /^[\p{L}\p{N}_ .'-]{2,32}$/u;
-const MSG_COLS = 'id, ch, thread, user, text, ts, edited, reply';
+const MSG_COLS = 'id, ch, thread, user, text, ts, edited, reply, pinned';
+const U_COLS = 'id, name, avatar, bot, custom, about';
+const P = { CHANNELS: 1, MESSAGES: 2, KICK: 4, ROLES: 8, SERVER: 16 }; // role permission bits; owner and admin have all of them
+const ALL_PERMS = 31;
 const int = (x) => (Number.isInteger(x) ? x : 0);
 const inList = (a) => a.map(() => '?').join(',');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // no '-': escaping it outside a class is a syntax error under the u flag
@@ -55,26 +59,35 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
     const mime = String(req.headers['content-type'] ?? '').split(';')[0].toLowerCase().slice(0, 100) || 'application/octet-stream';
     const id = randomBytes(16).toString('hex');
     writeFileSync(fileAt(id), body);
-    q('insert into files(id, user, name, size, mime) values(?, ?, ?, ?, ?)').run(id, user.user, name, size, mime);
+    q('insert into files(id, user, name, size, mime, ts) values(?, ?, ?, ?, ?, ?)').run(id, user.user, name, size, mime, Date.now());
     json(200, { id, name, size, mime });
   }
-  function download(path, res) { // /files/<id>/<name>: the 128-bit id is the capability, like a CDN link
+  function download(req, path, res) { // /files/<id>/<name>: the 128-bit id is the capability, like a CDN link
     const id = path.split('/')[2];
-    const f = /^[0-9a-f]{32}$/.test(id ?? '') && q('select name, mime from files where id = ?').get(id);
+    const f = /^[0-9a-f]{32}$/.test(id ?? '') && q('select name, mime, size from files where id = ?').get(id);
     if (!f) return void res.writeHead(404).end('not found');
     const inline = INLINE.has(f.mime);
-    res.writeHead(200, {
+    const head = {
       'content-type': inline ? f.mime : 'application/octet-stream',
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
-      'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'private, max-age=31536000, immutable',
-    });
-    createReadStream(fileAt(id)).on('error', () => res.destroy()).pipe(res);
+      'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'private, max-age=31536000, immutable', 'accept-ranges': 'bytes',
+    };
+    let start = 0, end = f.size - 1, code = 200;
+    const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? ''); // video and audio seeking needs byte ranges
+    if (r && (r[1] || r[2])) {
+      if (r[1]) { start = +r[1]; if (r[2]) end = Math.min(+r[2], end); } else start = Math.max(0, f.size - +r[2]);
+      if (start > end) return void res.writeHead(416, { 'content-range': `bytes */${f.size}` }).end();
+      code = 206; head['content-range'] = `bytes ${start}-${end}/${f.size}`;
+    }
+    res.writeHead(code, { ...head, 'content-length': end - start + 1 });
+    createReadStream(fileAt(id), { start, end }).on('error', () => res.destroy()).pipe(res);
   }
   const server = http.createServer(async (req, res) => {
     const path = req.url.split('?')[0];
     try {
       if (req.method === 'POST' && path === '/upload') return await upload(req, res);
-      if (req.method === 'GET' && path.startsWith('/files/')) return download(path, res);
+      if (req.method === 'GET' && path.startsWith('/files/')) return download(req, path, res);
+      if (req.method === 'POST' && path.startsWith('/hook/')) return await ex.hook(req, res, path.split('/')[2]);
     } catch (e) { console.error(e); return void res.writeHead(500).end('error'); }
     const name = path.slice(1) || 'index.html';
     if (req.method !== 'GET' || !files.has(name)) return void res.writeHead(404).end('not found');
@@ -100,17 +113,37 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
   const toGuild = (g, o) => each((c) => c.guilds.has(g), o);
   const ofUser = (id) => [...wss.clients].filter((c) => c.user?.id === id);
   const online = () => [...new Set([...wss.clients].filter((c) => c.user).map((c) => c.user.id))];
+  // what others see: invisible looks offline, dnd sticks, idle when the user chose it or every open tab is idle
+  const presence = (id) => {
+    const s = ofUser(id);
+    if (!s.length) return 'offline';
+    const p = q('select status from users where id = ?').get(id)?.status;
+    return p === 'invisible' ? 'offline' : p === 'dnd' ? 'dnd' : p === 'idle' || s.every((c) => c.idle) ? 'idle' : 'online';
+  };
+  const announce = (id) => all({ t: 'presence', id, s: presence(id) });
+  const brief = (id) => q(`select ${U_COLS} from users where id = ?`).get(id);
+  const briefs = (ids) => (ids.length ? q(`select ${U_COLS} from users where id in (${inList(ids)})`).all(...ids) : []);
 
-  const chan = (id) => q('select id, guild, name, kind from channels where id = ?').get(id);
+  const chan = (id) => q('select id, guild, name, kind, topic from channels where id = ?').get(id);
   const dmRow = (ch) => q('select a, b from dms where ch = ?').get(ch);
-  const canSee = (ws, c) => { if (!c) return false; if (c.guild) return ws.guilds.has(c.guild); const d = dmRow(c.id); return !!d && (d.a === ws.user.id || d.b === ws.user.id); };
-  const emit = (c, o) => { if (c.guild) toGuild(c.guild, o); else { const d = dmRow(c.id); each((w) => w.user.id === d.a || w.user.id === d.b, o); } };
+  const dmUsers = (c) => (c.kind === 'gdm' ? q('select user from dm_members where ch = ?').all(c.id).map((r) => r.user) : (d => (d ? [d.a, d.b] : []))(dmRow(c.id)));
+  const canSee = (ws, c) => { if (!c) return false; if (c.guild) return ws.guilds.has(c.guild); return dmUsers(c).includes(ws.user.id); };
+  const emit = (c, o) => { if (c.guild) toGuild(c.guild, o); else { const u = dmUsers(c); each((w) => u.includes(w.user.id), o); } };
   const roleOf = (guild, user) => q('select role from members where guild = ? and user = ?').get(guild, user)?.role;
-  const isAdmin = (guild, user) => ['owner', 'admin'].includes(roleOf(guild, user));
+  const perms = (guild, user) => {
+    const r = roleOf(guild, user);
+    if (!r) return 0;
+    if (r === 'owner' || r === 'admin') return ALL_PERMS;
+    return q('select r.perms from member_roles mr join roles r on r.id = mr.role where mr.user = ? and r.guild = ?').all(user, guild).reduce((a, x) => a | x.perms, 0);
+  };
+  const can = (guild, user, p) => (perms(guild, user) & p) === p;
+  // two people may open a DM when they share a server or are friends (or already talk)
+  const related = (a, b) => !!(q('select 1 from members x join members y on x.guild = y.guild where x.user = ? and y.user = ?').get(a, b)
+    || q("select 1 from friends where a = ? and b = ? and state = 'ok'").get(Math.min(a, b), Math.max(a, b)));
   const refresh = (user) => { const g = new Set(q('select guild from members where user = ?').all(user).map((r) => r.guild)); for (const c of ofUser(user)) c.guilds = g; };
 
   const voiceList = (ch) => [...(voice.get(ch) ?? [])].map(([id, w]) => ({ id, mute: !!w.vs?.mute, deaf: !!w.vs?.deaf }));
-  const voiceEvent = (ch) => { const c = chan(ch); if (c) toGuild(c.guild, { t: 'voice', ch, users: voiceList(ch) }); };
+  const voiceEvent = (ch) => { const c = chan(ch); if (c) emit(c, { t: 'voice', ch, users: voiceList(ch) }); };
   function vleave(ws) {
     const ch = ws.voice;
     if (!ch) return;
@@ -129,7 +162,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       const r = q('select last from reads where user = ? and ch = ?').get(user, c.id);
       if (!r) { markRead(user, c.id); continue; } // a channel seen for the first time starts out read
       const rows = q('select text from messages where ch = ? and thread is null and id > ? and user != ? order by id desc limit 100').all(c.id, r.last, user);
-      if (rows.length) out[c.id] = { n: rows.length, m: c.kind === 'dm' ? rows.length : rows.filter((x) => re.test(x.text)).length };
+      if (rows.length) out[c.id] = { n: rows.length, m: c.guild ? rows.filter((x) => re.test(x.text)).length : rows.length };
     }
     return out;
   }
@@ -155,30 +188,41 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
 
   function snapshot(ws) {
     const me = ws.user.id;
-    const guilds = q('select g.id, g.name, g.owner, m.role, g.invite from guilds g join members m on m.guild = g.id where m.user = ? order by g.id').all(me)
-      .map((g) => ({ ...g, invite: g.role === 'member' ? undefined : g.invite })); // only admins see the invite code
+    const guilds = q('select g.id, g.name, g.owner, g.icon, m.role, g.invite from guilds g join members m on m.guild = g.id where m.user = ? order by g.id').all(me)
+      .map((g) => { const p = perms(g.id, me); return { ...g, perms: p, invite: p & P.SERVER ? g.invite : undefined }; }); // only those who may invite see the code
     const gids = guilds.map((g) => g.id);
-    const channels = [
-      ...(gids.length ? q(`select id, guild, name, kind, cat from channels where guild in (${inList(gids)}) order by id`).all(...gids) : []),
-      ...q("select c.id, 0 guild, 'dm' kind, case when d.a = ? then d.b else d.a end peer from dms d join channels c on c.id = d.ch where d.a = ? or d.b = ?").all(me, me, me),
-    ];
+    const dms = q("select c.id, 0 guild, 'dm' kind, case when d.a = ? then d.b else d.a end peer from dms d join channels c on c.id = d.ch where d.a = ? or d.b = ?").all(me, me, me);
+    const groups = q("select c.id, 0 guild, 'gdm' kind, c.topic name from dm_members dm join channels c on c.id = dm.ch where dm.user = ?").all(me)
+      .map((c) => ({ ...c, peers: q('select user from dm_members where ch = ? and user != ?').all(c.id, me).map((r) => r.user) }));
+    const channels = [...(gids.length ? q(`select id, guild, name, kind, cat, topic from channels where guild in (${inList(gids)}) order by id`).all(...gids) : []), ...dms, ...groups];
     const members = gids.length ? q(`select guild, user, role from members where guild in (${inList(gids)})`).all(...gids) : [];
-    const uids = [...new Set([...members.map((m) => m.user), ...channels.filter((c) => c.peer).map((c) => c.peer)])];
-    const users = uids.length ? q(`select id, name from users where id in (${inList(uids)})`).all(...uids) : [];
+    const roles = gids.length ? q(`select id, guild, name, color, perms, hoist from roles where guild in (${inList(gids)}) order by id`).all(...gids) : [];
+    const held = {};
+    for (const r of gids.length ? q(`select mr.user, mr.role, r.guild from member_roles mr join roles r on r.id = mr.role where r.guild in (${inList(gids)})`).all(...gids) : []) (held[`${r.guild}:${r.user}`] ??= []).push(r.role);
+    for (const m of members) m.roles = held[`${m.guild}:${m.user}`] ?? [];
+    const friends = q('select a, b, req, state from friends where a = ? or b = ?').all(me, me)
+      .map((f) => ({ user: f.a === me ? f.b : f.a, state: f.state === 'ok' ? 'ok' : f.req === me ? 'out' : 'in' }));
+    const uids = [...new Set([me, ...members.map((m) => m.user), ...dms.map((c) => c.peer), ...groups.flatMap((c) => c.peers), ...friends.map((f) => f.user)])];
     const ids = new Set(channels.map((c) => c.id));
+    const mutes = q('select kind, id from mutes where user = ?').all(me);
     return {
-      me: ws.user, guilds, channels, members, users, online: online(), ice,
+      me: brief(me), pref: q('select status from users where id = ?').get(me).status, guilds, channels, members, roles, friends, users: briefs(uids), ice,
+      presence: Object.fromEntries(online().map((id) => [id, presence(id)]).filter(([, st]) => st !== 'offline')),
       voice: Object.fromEntries([...voice.keys()].filter((ch) => ids.has(ch)).map((ch) => [ch, voiceList(ch)])),
       unread: unreadFor(me, ws.user.name, channels),
+      mutes: { guilds: mutes.filter((x) => x.kind === 'guild').map((x) => x.id), chans: mutes.filter((x) => x.kind === 'chan').map((x) => x.id) },
     };
   }
+  const syncGuild = (guild) => toGuildSockets(guild).forEach(sync);
+  const toGuildSockets = (guild) => [...wss.clients].filter((c) => c.user && c.guilds?.has(guild));
   const sync = (ws) => { refresh(ws.user.id); send(ws, { t: 'sync', ...snapshot(ws) }); };
 
   function ready(ws, user, token) {
     ws.user = user;
+    ws.token = token;
     ws.guilds = new Set(q('select guild from members where user = ?').all(user.id).map((r) => r.guild));
     send(ws, { t: 'ready', token, ...snapshot(ws) });
-    all({ t: 'online', id: user.id, on: true });
+    announce(user.id);
   }
 
   const hashPw = async (pw) => { const s = randomBytes(16); return `${s.toString('hex')}:${(await scrypt(pw, s, 32)).toString('hex')}`; };
@@ -192,14 +236,26 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
     add.run(id, 'general', 'text', TEXT_CAT); add.run(id, 'Lobby', 'voice', VOICE_CAT);
     return id;
   }
+  function dropChannel(c) { // channel and everything hanging off it
+    for (const w of [...(voice.get(c.id)?.values() ?? [])]) { vleave(w); send(w, { t: 'vkick' }); }
+    const ids = q('select id from messages where ch = ?').all(c.id).map((r) => r.id);
+    if (ids.length) removeMessages(ids);
+    for (const t of ['reads', 'webhooks', 'dm_members']) q(`delete from ${t} where ch = ?`).run(c.id);
+    q("delete from mutes where kind = 'chan' and id = ?").run(c.id);
+    q('delete from dms where ch = ?').run(c.id);
+    q('delete from channels where id = ?').run(c.id);
+  }
   function removeMember(guild, user) {
     q('delete from members where guild = ? and user = ?').run(guild, user);
+    q('delete from member_roles where user = ? and role in (select id from roles where guild = ?)').run(user, guild);
     for (const c of ofUser(user)) {
       if (c.voice && chan(c.voice)?.guild === guild) { vleave(c); send(c, { t: 'vkick' }); }
       sync(c);
     }
     toGuild(guild, { t: 'memberleft', guild, user });
   }
+
+  const ex = makeExtra({ q, send, all, ofUser, sync, syncGuild, toGuildSockets, chan, canSee, emit, roleOf, perms, can, related, flood, brief, briefs, announce, hydrate, markRead, dropChannel, vleave, voiceEvent, fileAt, hashPw, checkPw, blocked, fail, P, ALL_PERMS, MSG_COLS, GUILD_RE, CH_RE, int, inList });
 
   // ---- websocket protocol ----
   async function handle(ws, m) {
@@ -212,7 +268,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       if (m.t === 'login') {
         const key = String(m.name ?? '').toLowerCase();
         if (blocked(`u:${key}`)) return autherr('Слишком много попыток, подождите 10 минут');
-        const u = q('select id, name, hash from users where key = ?').get(key);
+        const u = q('select id, name, hash from users where key = ? and bot = 0').get(key);
         if (!u || !(await checkPw(String(m.pass ?? ''), u.hash))) { fail(`u:${key}`); return autherr('Неверное имя или пароль'); }
         return ready(ws, { id: u.id, name: u.name }, newSession(u.id));
       }
@@ -254,7 +310,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
         for (const f of mine) q('update files set msg = ? where id = ?').run(id, f);
         markRead(me, c.id);
         const n = thread ? q('select count(*) n from messages where thread = ?').get(thread).n : 0;
-        emit(c, { t: 'msg', m: hydrate([q(`select ${MSG_COLS} from messages where id = ?`).get(id)])[0], n });
+        emit(c, { t: 'msg', m: hydrate([q(`select ${MSG_COLS} from messages where id = ?`).get(id)])[0], n, u: brief(me) });
         break;
       }
       case 'edit': {
@@ -270,7 +326,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       case 'del': {
         const r = q('select id, ch, thread, user from messages where id = ?').get(int(m.id));
         const c = r && chan(r.ch);
-        if (!c || !canSee(ws, c) || !(r.user === me || (c.guild && isAdmin(c.guild, me)))) return;
+        if (!c || !canSee(ws, c) || !(r.user === me || (c.guild && can(c.guild, me, P.MESSAGES)))) return;
         const ids = [r.id, ...q('select id from messages where thread = ?').all(r.id).map((x) => x.id)];
         removeMessages(ids);
         emit(c, { t: 'del', ch: c.id, thread: r.thread, ids });
@@ -299,15 +355,25 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       }
       case 'read': { const c = chan(int(m.ch)); if (canSee(ws, c)) markRead(me, c.id); break; }
       case 'hist': {
-        const c = chan(int(m.ch)), thread = int(m.thread), before = int(m.before);
+        const c = chan(int(m.ch)), thread = int(m.thread), before = int(m.before), after = int(m.after), around = int(m.around);
         if (!canSee(ws, c)) return;
-        let rows;
+        const base = `select ${MSG_COLS}, (select count(*) from messages r where r.thread = m.id) n from messages m where ch = ? and thread is null`;
+        let rows, more = false, newer = false; // more: older rows exist; newer: rows after the last one exist
         if (thread) rows = q(`select ${MSG_COLS} from messages where thread = ? and ch = ? order by id limit 500`).all(thread, c.id);
-        else {
-          rows = q(`select * from (select ${MSG_COLS}, (select count(*) from messages r where r.thread = m.id) n from messages m
-                    where ch = ? and thread is null and (? = 0 or id < ?) order by id desc limit 50) order by id`).all(c.id, before, before);
+        else if (around) { // jump to a message: 25 before it and 25 from it on
+          rows = [...q(`select * from (${base} and id < ? order by id desc limit 25) order by id`).all(c.id, around), ...q(`${base} and id >= ? order by id limit 26`).all(c.id, around)];
+          if (rows.length > 50) rows.pop();
+          newer = rows.length > 0 && q('select 1 from messages where ch = ? and thread is null and id > ?').get(c.id, rows.at(-1).id) !== undefined;
+          more = rows.length > 0 && q('select 1 from messages where ch = ? and thread is null and id < ?').get(c.id, rows[0].id) !== undefined;
+        } else if (after) { // scrolling down after a jump
+          rows = q(`${base} and id > ? order by id limit 50`).all(c.id, after);
+          newer = rows.length === 50;
+        } else {
+          rows = q(`select * from (${base} and (? = 0 or id < ?) order by id desc limit 50) order by id`).all(c.id, before, before);
+          more = rows.length === 50;
         }
-        send(ws, { t: 'hist', ch: c.id, thread, before, rows: hydrate(rows), more: !thread && rows.length === 50 });
+        const out = hydrate(rows);
+        send(ws, { t: 'hist', ch: c.id, thread, before, after, around, rows: out, more, newer, users: briefs([...new Set(out.flatMap((r) => [r.user, r.ref?.user]).filter(Boolean))]) });
         break;
       }
       case 'gcreate': {
@@ -335,7 +401,9 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       }
       case 'kick': {
         const guild = int(m.guild), target = int(m.user), mine = roleOf(guild, me), theirs = roleOf(guild, target);
-        if (!theirs || target === me || !(mine === 'owner' || (mine === 'admin' && theirs === 'member'))) return;
+        if (!theirs || target === me || theirs === 'owner' || !can(guild, me, P.KICK)) return;
+        const pm = perms(guild, me), pt = perms(guild, target);
+        if (mine !== 'owner' && (theirs !== 'member' || (pt & ~pm) !== 0 || pt === pm)) return; // never kick someone at your own level or above
         removeMember(guild, target);
         break;
       }
@@ -350,7 +418,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       }
       case 'mkch': {
         const guild = int(m.guild), kind = m.kind === 'voice' ? 'voice' : 'text';
-        if (!isAdmin(guild, me)) return err('Нужны права администратора');
+        if (!can(guild, me, P.CHANNELS)) return err('Нужны права на управление каналами');
         let name = String(m.name ?? '').trim();
         const cat = String(m.cat ?? '').trim().slice(0, 32) || (kind === 'voice' ? VOICE_CAT : TEXT_CAT);
         if (!CH_RE.test(name) || !CH_RE.test(cat)) return err('Название: до 32 символов, буквы, цифры, пробел, - _');
@@ -363,22 +431,19 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       }
       case 'delch': {
         const c = chan(int(m.ch));
-        if (!c?.guild || !isAdmin(c.guild, me)) return;
+        if (!c?.guild || !can(c.guild, me, P.CHANNELS)) return;
         if (c.kind === 'text' && q("select count(*) n from channels where guild = ? and kind = 'text'").get(c.guild).n <= 1) return err('Нельзя удалить последний текстовый канал');
-        for (const w of [...(voice.get(c.id)?.values() ?? [])]) { vleave(w); send(w, { t: 'vkick' }); }
-        const ids = q('select id from messages where ch = ?').all(c.id).map((r) => r.id);
-        if (ids.length) removeMessages(ids);
-        q('delete from reads where ch = ?').run(c.id);
-        q('delete from channels where id = ?').run(c.id);
+        dropChannel(c);
         toGuild(c.guild, { t: 'chdel', ch: c.id });
         break;
       }
       case 'dm': {
         const other = int(m.user);
-        if (!q('select 1 from users where id = ?').get(other) || other === me) return;
+        if (!q('select 1 from users where id = ? and bot = 0').get(other) || other === me) return;
         const [a, b] = me < other ? [me, other] : [other, me];
         let d = q('select ch from dms where a = ? and b = ?').get(a, b);
         if (!d) {
+          if (!related(me, other)) return err('Написать можно тем, с кем у вас общий сервер или кто в друзьях');
           const ch = q("insert into channels(guild, name, kind, cat) values(0, ?, 'dm', '')").run(`${a}-${b}`).lastInsertRowid;
           q('insert into dms(ch, a, b) values(?, ?, ?)').run(ch, a, b);
           d = { ch };
@@ -389,7 +454,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
       }
       case 'vjoin': {
         const c = chan(int(m.ch));
-        if (c?.kind !== 'voice' || !ws.guilds.has(c.guild)) return;
+        if (!c || !canSee(ws, c) || c.kind === 'text') return; // voice channels, and calls inside DMs and group DMs
         vleave(ws);
         const old = voice.get(c.id)?.get(me); // same account in another tab: the newest tab wins
         if (old) { vleave(old); send(old, { t: 'vkick' }); }
@@ -402,6 +467,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
         ws.vs = { mute: !!m.mute, deaf: !!m.deaf };
         send(ws, { t: 'vpeers', ch: c.id, peers });
         voiceEvent(c.id);
+        if (!c.guild && !peers.length) emit(c, { t: 'ring', ch: c.id, from: me }); // the first one into a DM call rings the others
         break;
       }
       case 'vleave': vleave(ws); break;
@@ -411,6 +477,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
         if (peer && m.d && typeof m.d === 'object') send(peer, { t: 'sig', from: me, d: m.d });
         break;
       }
+      default: if (Object.hasOwn(ex.handlers, m.t)) await ex.handlers[m.t](ws, m, { me, err });
     }
   }
 
@@ -426,16 +493,18 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
     ws.on('close', () => {
       if (!ws.user || !db.isOpen) return; // sockets are terminated while the app shuts down
       vleave(ws);
-      if (!online().includes(ws.user.id)) all({ t: 'online', id: ws.user.id, on: false });
+      announce(ws.user.id);
     });
   });
+  ex.sweep();
+  const sweeper = setInterval(ex.sweep, 3600e3);
   const beat = setInterval(() => {
     for (const c of wss.clients) { if (c.dead) { c.terminate(); continue; } c.dead = true; c.ping(); }
   }, 30000);
 
   return {
     server, db,
-    close: () => { clearInterval(beat); for (const c of wss.clients) c.terminate(); wss.close(); server.close(); db.close(); },
+    close: () => { clearInterval(beat); clearInterval(sweeper); for (const c of wss.clients) c.terminate(); wss.close(); server.close(); db.close(); },
   };
 }
 

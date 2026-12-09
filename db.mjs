@@ -12,7 +12,45 @@ export function openDb(path) {
   const db = new DatabaseSync(path);
   db.exec('pragma journal_mode = wal');
   if (db.prepare('pragma user_version').get().user_version < 1) migrate(db);
+  if (db.prepare('pragma user_version').get().user_version < 2) migrate2(db);
   return db;
+}
+
+// v2: profiles, roles, friends, group DMs, webhooks, mutes, pins, topics, server icons and full-text search.
+function migrate2(db) {
+  db.exec('begin');
+  try {
+    db.exec(`
+      alter table users add column status text not null default 'online';
+      alter table users add column about text not null default '';
+      alter table users add column custom text not null default '';
+      alter table users add column avatar text;
+      alter table users add column bot integer not null default 0;
+      alter table messages add column pinned integer not null default 0;
+      alter table channels add column topic text not null default '';
+      alter table guilds add column icon text;
+      alter table files add column ts integer not null default 0;
+      create table roles(id integer primary key, guild integer not null, name text not null, color text not null default '', perms integer not null default 0, hoist integer not null default 0);
+      create table member_roles(user integer not null, role integer not null, primary key(user, role));
+      create table friends(a integer not null, b integer not null, req integer not null, state text not null, primary key(a, b));
+      create table dm_members(ch integer not null, user integer not null, primary key(ch, user));
+      create table webhooks(token text primary key, ch integer not null, user integer not null, name text not null);
+      create table mutes(user integer not null, kind text not null, id integer not null, primary key(user, kind, id));
+      create virtual table msg_fts using fts5(text, content='messages', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+      create trigger msg_ai after insert on messages begin insert into msg_fts(rowid, text) values (new.id, new.text); end;
+      create trigger msg_ad after delete on messages begin insert into msg_fts(msg_fts, rowid, text) values ('delete', old.id, old.text); end;
+      create trigger msg_au after update of text on messages begin
+        insert into msg_fts(msg_fts, rowid, text) values ('delete', old.id, old.text);
+        insert into msg_fts(rowid, text) values (new.id, new.text);
+      end;
+      insert into msg_fts(msg_fts) values ('rebuild');
+      pragma user_version = 2;
+    `);
+    db.exec('commit');
+  } catch (e) {
+    db.exec('rollback');
+    throw e;
+  }
 }
 
 function migrate(db) {

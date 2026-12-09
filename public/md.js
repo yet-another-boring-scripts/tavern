@@ -1,7 +1,7 @@
 import { h } from './dom.js';
 
-// **bold** __underline__ *italic* _italic_ ~~strike~~ ||spoiler|| `code` links @mentions, and ``` blocks, > quotes. Builds DOM nodes, never HTML.
-const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|__(.+?)__|\*(?!\s)(.+?)(?<!\s)\*|(?<![\p{L}\p{N}])_(?!\s)(.+?)(?<!\s)_(?![\p{L}\p{N}])|~~(.+?)~~|\|\|(.+?)\|\||(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])|(@everyone|@[\p{L}\p{N}_.-]{2,24})/gsu;
+// **bold** __underline__ *italic* _italic_ ~~strike~~ ||spoiler|| `code` links @mentions #channels, and ``` blocks, > quotes. Builds DOM nodes, never HTML.
+const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|__(.+?)__|\*(?!\s)(.+?)(?<!\s)\*|(?<![\p{L}\p{N}])_(?!\s)(.+?)(?<!\s)_(?![\p{L}\p{N}])|~~(.+?)~~|\|\|(.+?)\|\||(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])|(@everyone|@[\p{L}\p{N}_.-]{2,24})|(?<![\p{L}\p{N}&#])#([\p{L}\p{N}_-]{1,32})/gsu;
 
 function inline(s, ctx) {
   const out = [];
@@ -9,7 +9,7 @@ function inline(s, ctx) {
   for (const m of s.matchAll(INLINE)) {
     if (m.index > i) out.push(s.slice(i, m.index));
     i = m.index + m[0].length;
-    const [, code, bold, under, ital, ital2, strike, spoil, url, men] = m;
+    const [, code, bold, under, ital, ital2, strike, spoil, url, men, chname] = m;
     if (code != null) out.push(h('code', { textContent: code }));
     else if (bold != null) out.push(h('strong', {}, ...inline(bold, ctx)));
     else if (under != null) out.push(h('u', {}, ...inline(under, ctx)));
@@ -17,7 +17,11 @@ function inline(s, ctx) {
     else if (strike != null) out.push(h('s', {}, ...inline(strike, ctx)));
     else if (spoil != null) out.push(h('span', { className: 'spoiler', onclick: (e) => e.currentTarget.classList.add('shown') }, ...inline(spoil, ctx)));
     else if (url != null) out.push(h('a', { href: url, textContent: url, target: '_blank', rel: 'noopener noreferrer' }));
-    else {
+    else if (chname != null) {
+      const c = ctx.channel(chname);
+      if (c) out.push(h('a', { className: 'chan-mention', href: '#', textContent: `#${c.name}`, onclick: (e) => { e.preventDefault(); ctx.open(c); } }));
+      else out.push(m[0]);
+    } else {
       const core = men.replace(/[.-]+$/, ''); // "@bob." is a mention of bob followed by a full stop
       const name = core.slice(1);
       if (ctx.isUser(name)) out.push(h('span', { className: `mention-pill${ctx.isMe(name) ? ' me' : ''}`, textContent: core }), men.slice(core.length));

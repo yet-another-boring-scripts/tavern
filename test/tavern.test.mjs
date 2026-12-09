@@ -6,47 +6,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocket } from 'ws';
 import { createApp } from '../server.mjs';
+import { boot, ch } from '../testkit.mjs';
+import * as kit from '../testkit.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'tavern-'));
-async function boot(opts = {}) {
-  const dir = opts.dataDir ?? tmp();
-  const app = createApp({ invite: 'sesame', dataDir: dir, ...opts });
-  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
-  const port = app.server.address().port;
-  return { app, dir, http: `http://127.0.0.1:${port}`, url: `ws://127.0.0.1:${port}/ws` };
-}
 const S = await boot();
 test.after(() => S.app.close());
-
-async function client(url = S.url) {
-  const ws = new WebSocket(url), inbox = [], waiters = [];
-  ws.on('message', (raw) => {
-    const m = JSON.parse(raw), i = waiters.findIndex((w) => w.pred(m));
-    if (i >= 0) waiters.splice(i, 1)[0].res(m); else inbox.push(m);
-  });
-  await new Promise((r) => ws.on('open', r));
-  const f = (p) => (typeof p === 'string' ? (m) => m.t === p : p);
-  return {
-    ws, send: (o) => ws.send(JSON.stringify(o)),
-    next(pred) {
-      const fn = f(pred), i = inbox.findIndex(fn);
-      if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
-      return new Promise((res, rej) => { waiters.push({ pred: fn, res }); setTimeout(() => rej(new Error('timeout waiting for ' + pred)), 3000).unref(); });
-    },
-    async none(pred, ms = 300) { // nothing matching may arrive
-      const fn = f(pred);
-      await new Promise((r) => setTimeout(r, ms));
-      assert.equal(inbox.some(fn), false, 'unexpected message ' + JSON.stringify(inbox.find(fn)));
-    },
-  };
-}
-const signup = async (name, srv = S) => {
-  const c = await client(srv.url);
-  c.send({ t: 'reg', name, pass: 'secret1', invite: 'sesame' });
-  const r = await c.next('ready');
-  return Object.assign(c, { me: r.me, snap: r });
-};
-const ch = (c, name) => c.snap.channels.find((x) => x.name === name);
+const client = (url = S.url) => kit.client(url);
+const signup = (name, srv = S) => kit.signup(name, srv);
 
 test('registration needs the invite and a free name; new accounts land in the home guild', async () => {
   const c = await client();

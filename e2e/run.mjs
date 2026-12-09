@@ -21,6 +21,7 @@ const T = { timeout: 6000 };
 
 async function user(name) {
   const ctx = await browser.newContext({ permissions: ['microphone', 'camera'], acceptDownloads: true });
+  ctx.setDefaultTimeout(8000);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => ok(false, `page error (${name}): ${e.message}`));
   page.on('dialog', (d) => d.accept());
@@ -66,7 +67,7 @@ await step('unread badge on a channel I am not looking at', async () => {
   await bob.waitForFunction(() => !document.querySelector('.ch .badge'), null, T);
 });
 await step('reaction is live for both and toggles off', async () => {
-  await tool(bob, 'hello', 'Добавить реакцию'); await bob.click('#pop button.emoji:text("👍")');
+  await tool(bob, 'hello', 'Добавить реакцию'); await bob.click('#pop button[title="Жесты"]'); await bob.click('#pop button.emoji:text("👍")');
   await msg(alice, 'hello').locator('.pill:text("👍 1")').waitFor(T);
   await msg(bob, 'hello').locator('.pill:text("👍 1")').click();
   await msg(alice, 'hello').locator('.pill').waitFor({ state: 'detached', ...T });
@@ -142,8 +143,60 @@ await step('voice: audio flows, camera and screen share appear remotely', async 
   await alice.click('#c-leave');
   await bob.waitForFunction(() => document.querySelectorAll('#tiles .tile').length === 1, null, T);
 });
+await step('settings: status and about reach others, light theme applies', async () => {
+  await alice.click('#b-settings');
+  await alice.fill('.pane input[maxlength="64"]', 'на связи'); await alice.fill('.pane textarea', 'люблю чай');
+  await alice.click('.pane button:text("Сохранить")');
+  await bob.locator('#members .member:has-text("alice") small:text("на связи")').waitFor(T);
+  await alice.click('.snav button:text("Внешний вид")'); await alice.selectOption('.pane select', 'light');
+  if (await alice.evaluate(() => document.documentElement.dataset.theme) !== 'light') throw new Error('theme not applied');
+  await alice.selectOption('.pane select', 'dark');
+  await alice.click('dialog.wide button[title="Закрыть"]');
+});
+await step('search finds a message, jump lands on it, pin and unpin from the panel', async () => {
+  await bob.click('.ch:has-text("general")'); await alice.click('.ch:has-text("general")');
+  await say(alice, 'needle42 apples');
+  await msg(bob, 'needle42').waitFor(T);
+  await bob.fill('#search', 'needle42 from:alice'); await bob.press('#search', 'Enter');
+  await bob.locator('#panel .result:has-text("needle42")').waitFor(T);
+  await bob.click('#panel .result button:text("Перейти")');
+  await bob.locator('.msg.flash:has-text("needle42")').waitFor(T);
+  await tool(bob, 'needle42', 'Закрепить');
+  await alice.locator('.msg.pin:has-text("needle42")').waitFor(T);
+  await bob.click('#b-pins'); await bob.locator('#panel .result:has-text("needle42")').waitFor(T);
+  await bob.click('#panel button:text("Открепить")');
+  await alice.locator('.msg.pin').waitFor({ state: 'detached', ...T });
+  await bob.click('#p-close');
+});
+await step('role colour paints the name', async () => {
+  await bob.click('#rail button[title="Club"]', { button: 'right' }); await bob.click('#pop button:text("Настройки сервера")');
+  await bob.click('dialog button:text("+ Новая роль")');
+  await bob.click('details.rolebox summary');
+  await bob.fill('details.rolebox input[type="color"]', '#ff0000'); await bob.click('details.rolebox button:text("Сохранить")');
+  await bob.click('dialog.wide button[title="Закрыть"]');
+  await bob.click('#members .member:has-text("alice")'); await bob.click('#pop button:text("Новая роль")');
+  await alice.waitForFunction(() => { const w = [...document.querySelectorAll('.msg')].find((m) => m.textContent.includes('needle42'))?.querySelector('.who'); return w && getComputedStyle(w).color === 'rgb(255, 0, 0)'; }, null, T);
+});
+await step('friends: request, accept, both see each other', async () => {
+  await alice.click('#rail button[title="Личные сообщения"]'); await bob.click('#rail button[title="Личные сообщения"]');
+  await alice.click('.ftabs button:text("Добавить в друзья")'); await alice.fill('.fadd input', 'bob'); await alice.click('.fadd button.primary');
+  await bob.locator('.ftabs button:has-text("Ожидание") .badge').waitFor(T);
+  await bob.click('.ftabs button:has-text("Ожидание")'); await bob.click('.frow button:text("Принять")');
+  await bob.click('.ftabs button:text("Все")'); await bob.locator('.frow:has-text("alice")').waitFor(T);
+  await alice.click('.ftabs button:text("Все")'); await alice.locator('.frow:has-text("bob")').waitFor(T);
+});
+await step('DM call: ring, accept, inline call connects', async () => {
+  if (await bob.locator('#callinfo').isVisible()) await bob.click('#c-leave'); // still in the Club voice channel from before
+  await alice.click('.ch.dm:has-text("bob")'); await alice.click('#b-call');
+  await bob.locator('#ring button:text("Принять")').click(T);
+  const last = (p) => p.evaluate(() => window.__pcs.at(-1)?.connectionState === 'connected');
+  if (!await until(async () => await last(alice) && await last(bob))) throw new Error('DM call did not connect');
+  await bob.locator('#main.inline-call #tiles .tile').first().waitFor(T);
+  await alice.click('#c-leave');
+});
 await step('logout then login again restores the session view', async () => {
-  await alice.click('#b-logout'); await alice.waitForSelector('#login:not([hidden])');
+  await alice.click('#b-settings'); await alice.click('.snav button:text("Аккаунт")'); await alice.click('.pane button:text("Выйти")');
+  await alice.waitForSelector('#login:not([hidden])');
   await alice.fill('#l-name', 'alice'); await alice.fill('#l-pass', 'secret1'); await alice.click('#l-go');
   await alice.waitForSelector('#app:not([hidden])');
 });

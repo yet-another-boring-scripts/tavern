@@ -1,6 +1,6 @@
 {
   "name": "tavern",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Open-source Discord-style chat: servers, channels, threads, DMs, voice, video and screen sharing",
   "type": "module",
   "license": "MIT",
