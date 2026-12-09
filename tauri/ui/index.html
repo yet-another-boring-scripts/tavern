@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http: https:; img-src 'self'">
+<title>Tavern</title>
+<link rel="stylesheet" href="connect.css">
+</head>
+<body>
+<form id="f">
+  <img src="icon.png" alt="" width="72" height="72">
+  <h1>Tavern</h1>
+  <label>Адрес сервера
+    <input id="url" placeholder="chat.example.com" autocomplete="off" spellcheck="false" autofocus>
+  </label>
+  <p id="err" role="alert"></p>
+  <button id="go" class="primary">Подключиться</button>
+  <small>Адрес запоминается. Сменить сервер позже можно в меню Tavern → «Сменить сервер» (Ctrl+Shift+S).</small>
+</form>
+<script src="connect.js"></script>
+</body>
+</html>

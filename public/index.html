@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tavern</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg">
+<link rel="icon" type="image/png" href="icon-192.png">
 <meta name="theme-color" content="#1b1d21">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,6 +13,7 @@
 <div id="status" role="status">Подключение…</div>
 
 <form id="login" hidden>
+  <img src="icon-192.png" alt="" width="72" height="72">
   <h1>Tavern</h1>
   <label>Имя <input id="l-name" autocomplete="username" required minlength="2" maxlength="24"></label>
   <label>Пароль <input id="l-pass" type="password" autocomplete="current-password" required minlength="6"></label>
@@ -23,28 +24,50 @@
 </form>
 
 <div id="app" hidden>
+  <nav id="rail" aria-label="Серверы"></nav>
+
   <aside id="side">
-    <header>Tavern</header>
-    <nav id="chans"></nav>
+    <header id="side-head"></header>
+    <div id="chans"></div>
     <div id="mebar">
       <div id="callinfo" hidden>
-        <span id="callname"></span>
-        <div>
-          <button id="b-mic" aria-label="Микрофон">Микрофон</button>
-          <button id="b-screen" aria-label="Демонстрация экрана">Экран</button>
-          <button id="b-leave" class="danger" aria-label="Выйти из звонка">Выйти</button>
+        <div id="callname"></div>
+        <div id="callbtns">
+          <button id="c-cam" title="Включить камеру">Камера</button>
+          <button id="c-screen" title="Показать экран">Экран</button>
+          <button id="c-leave" class="danger" title="Выйти из звонка">Выйти</button>
         </div>
       </div>
-      <div id="me"><b id="me-name"></b><button id="b-logout" class="link">Выйти из аккаунта</button></div>
+      <div id="me">
+        <span id="me-av"></span><b id="me-name"></b>
+        <button id="b-mic" aria-label="Микрофон" title="Микрофон">🎤</button>
+        <button id="b-deaf" aria-label="Звук" title="Звук">🎧</button>
+        <button id="b-logout" aria-label="Выйти из аккаунта" title="Выйти из аккаунта">⎋</button>
+      </div>
     </div>
   </aside>
 
-  <main>
-    <header id="title"></header>
+  <main id="main">
+    <header id="title">
+      <h2 id="title-text"></h2>
+      <button id="b-members" class="link" aria-pressed="true">Участники</button>
+    </header>
     <section id="msgs" aria-live="polite"></section>
-    <form id="composer"><textarea id="text" rows="1" maxlength="4000" placeholder="Сообщение" aria-label="Сообщение"></textarea></form>
+    <div id="typing" aria-live="polite"></div>
+    <form id="composer">
+      <div id="replybar" hidden></div>
+      <div id="chips"></div>
+      <div id="cbox">
+        <button type="button" id="b-attach" aria-label="Прикрепить файл" title="Прикрепить файл">+</button>
+        <input type="file" id="file" multiple hidden>
+        <textarea id="text" rows="1" maxlength="4000" aria-label="Сообщение"></textarea>
+        <button type="button" id="b-emoji" aria-label="Эмодзи" title="Эмодзи">🙂</button>
+      </div>
+    </form>
     <section id="call" hidden><div id="tiles"></div></section>
   </main>
+
+  <aside id="members" aria-label="Участники"></aside>
 
   <aside id="thread" hidden>
     <header><span>Ветка</span><button id="t-close" class="link" aria-label="Закрыть ветку">Закрыть</button></header>
@@ -53,15 +76,35 @@
   </aside>
 </div>
 
+<dialog id="gd">
+  <form id="g-create"><h3>Создать сервер</h3>
+    <label>Название <input id="g-name" required minlength="2" maxlength="32" autocomplete="off"></label>
+    <button class="primary">Создать</button></form>
+  <form id="g-join"><h3>Присоединиться по коду</h3>
+    <label>Код приглашения <input id="g-code" required autocomplete="off"></label>
+    <button class="primary">Присоединиться</button></form>
+  <button id="g-close" type="button" class="link">Закрыть</button>
+</dialog>
+
 <dialog id="mk">
-  <form method="dialog" id="mk-form">
+  <form id="mk-form" method="dialog">
+    <h3>Новый канал</h3>
     <label>Название <input id="mk-name" required maxlength="32" autocomplete="off"></label>
     <label>Тип <select id="mk-kind"><option value="text">Текстовый</option><option value="voice">Голосовой</option></select></label>
+    <label>Категория <input id="mk-cat" maxlength="32" autocomplete="off" placeholder="по умолчанию"></label>
     <div><button value="ok" class="primary">Создать</button> <button value="cancel" formnovalidate>Отмена</button></div>
   </form>
 </dialog>
 
+<dialog id="inv">
+  <h3>Пригласить людей</h3>
+  <label>Код <input id="inv-code" readonly></label>
+  <label>Ссылка <input id="inv-link" readonly></label>
+  <div><button id="inv-copy" class="primary">Скопировать ссылку</button> <button id="inv-close">Закрыть</button></div>
+</dialog>
+
+<div id="pop" hidden></div>
 <div id="toast" role="alert" hidden></div>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,10 +1,21 @@
 {
   "name": "tavern",
-  "version": "0.1.0",
-  "description": "Small self-hosted Discord alternative: channels, threads, voice calls, screen sharing",
+  "version": "0.2.0",
+  "description": "Open-source Discord-style chat: servers, channels, threads, DMs, voice, video and screen sharing",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=24" },
-  "scripts": { "start": "node server.mjs", "test": "node --test test/" },
-  "dependencies": { "ws": "^8.18.0" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/",
+    "e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
 }

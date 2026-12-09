@@ -1,0 +1,47 @@
+name: desktop
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri/src-tauri
+      - run: npm ci
+      - run: npx tauri build
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p ../dist
+          cp src-tauri/target/release/tavern-desktop.exe ../dist/Tavern-portable.exe
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe ../dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tavern-windows
+          path: dist/*
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
+          gh release upload "$TAG" ../dist/* --clobber

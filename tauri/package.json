@@ -1,0 +1,14 @@
+{
+  "name": "tavern-desktop",
+  "private": true,
+  "version": "0.2.0",
+  "license": "MIT",
+  "scripts": {
+    "tauri": "tauri",
+    "icons": "tauri icon ../assets/icon-1024.png",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

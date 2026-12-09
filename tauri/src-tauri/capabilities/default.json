@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The window only shows a local start page and then a remote web client; it needs no native APIs.",
+  "windows": ["main"],
+  "permissions": []
+}
