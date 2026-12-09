@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test test/",
+    "test": "node --test",
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
