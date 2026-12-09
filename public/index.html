@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tavern</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#1b1d21">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="status" role="status">Подключение…</div>
+
+<form id="login" hidden>
+  <h1>Tavern</h1>
+  <label>Имя <input id="l-name" autocomplete="username" required minlength="2" maxlength="24"></label>
+  <label>Пароль <input id="l-pass" type="password" autocomplete="current-password" required minlength="6"></label>
+  <label id="l-inv-row" hidden>Код приглашения <input id="l-inv" autocomplete="off"></label>
+  <p id="l-err" role="alert"></p>
+  <button id="l-go" class="primary">Войти</button>
+  <button id="l-mode" type="button" class="link">Создать аккаунт</button>
+</form>
+
+<div id="app" hidden>
+  <aside id="side">
+    <header>Tavern</header>
+    <nav id="chans"></nav>
+    <div id="mebar">
+      <div id="callinfo" hidden>
+        <span id="callname"></span>
+        <div>
+          <button id="b-mic" aria-label="Микрофон">Микрофон</button>
+          <button id="b-screen" aria-label="Демонстрация экрана">Экран</button>
+          <button id="b-leave" class="danger" aria-label="Выйти из звонка">Выйти</button>
+        </div>
+      </div>
+      <div id="me"><b id="me-name"></b><button id="b-logout" class="link">Выйти из аккаунта</button></div>
+    </div>
+  </aside>
+
+  <main>
+    <header id="title"></header>
+    <section id="msgs" aria-live="polite"></section>
+    <form id="composer"><textarea id="text" rows="1" maxlength="4000" placeholder="Сообщение" aria-label="Сообщение"></textarea></form>
+    <section id="call" hidden><div id="tiles"></div></section>
+  </main>
+
+  <aside id="thread" hidden>
+    <header><span>Ветка</span><button id="t-close" class="link" aria-label="Закрыть ветку">Закрыть</button></header>
+    <section id="tmsgs"></section>
+    <form id="tcomposer"><textarea id="ttext" rows="1" maxlength="4000" placeholder="Ответить в ветке" aria-label="Ответ в ветке"></textarea></form>
+  </aside>
+</div>
+
+<dialog id="mk">
+  <form method="dialog" id="mk-form">
+    <label>Название <input id="mk-name" required maxlength="32" autocomplete="off"></label>
+    <label>Тип <select id="mk-kind"><option value="text">Текстовый</option><option value="voice">Голосовой</option></select></label>
+    <div><button value="ok" class="primary">Создать</button> <button value="cancel" formnovalidate>Отмена</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="alert" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

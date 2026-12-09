@@ -1,0 +1,10 @@
+{
+  "name": "tavern",
+  "version": "0.1.0",
+  "description": "Small self-hosted Discord alternative: channels, threads, voice calls, screen sharing",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=24" },
+  "scripts": { "start": "node server.mjs", "test": "node --test test/" },
+  "dependencies": { "ws": "^8.18.0" }
+}

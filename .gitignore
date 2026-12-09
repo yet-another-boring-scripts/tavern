@@ -1,0 +1,6 @@
+node_modules/
+data/
+run/
+.env
+client/*.local.cmd
+.prefix
