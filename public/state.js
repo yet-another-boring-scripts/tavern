@@ -54,7 +54,7 @@ export const fileUrl = (id, name) => `files/${id}/${encodeURIComponent(name)}`;
 
 // ---- preferences kept on this device ----
 const KEY = 'tavern-prefs';
-export const prefs = { theme: 'dark', compact: false, notify: true, sound: true, mic: '', speaker: '', vol: {}, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+export const prefs = { theme: 'dark', compact: false, notify: true, sound: true, mic: '', speaker: '', vol: {}, micVol: 1, outVol: 1, echo: true, noise: true, agc: true, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
 export function applyPrefs() {
   document.documentElement.dataset.theme = prefs.theme;
   document.documentElement.classList.toggle('compact', prefs.compact);
@@ -152,3 +152,10 @@ export function modal(title, body, { wide = false } = {}) {
   return d;
 }
 export const field = (label, input) => h('label', {}, label, input);
+
+// a labelled range with a live percentage; `value` and `max` are percent, `oninput` gets 0..max/100
+export function slider(label, value, max, oninput) {
+  const out = h('output', { textContent: `${value}%` });
+  const r = h('input', { type: 'range', min: 0, max, step: 1, value, 'aria-label': label, oninput: () => { out.textContent = `${r.value}%`; oninput(r.value / 100); } });
+  return h('label', { className: 'slider' }, h('span', {}, label, out), r);
+}

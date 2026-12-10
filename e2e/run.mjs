@@ -135,11 +135,26 @@ await step('voice: audio flows, camera and screen share appear remotely', async 
   if (!await until(async () => await connected(alice) && await connected(bob))) throw new Error('peer connections did not connect');
   const recv = await bob.evaluate(async () => { const r = await window.__pcs[0].getStats(); let n = 0; r.forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'audio') n = s.packetsReceived; }); return n; });
   if (!(recv > 0)) throw new Error('no audio packets');
-  await alice.click('#c-cam'); await alice.click('#c-screen');
+  await alice.click('#k-cam'); await alice.click('#k-screen'); // the labelled buttons under the call tiles
   if (!await until(async () => await bob.locator('.tile:has-text("камера")').count() && await bob.locator('.tile:has-text("экран")').count())) throw new Error('remote camera/screen tiles missing');
   await bob.locator('.vm:has-text("alice")').waitFor(T);
   await alice.click('#b-mic');
   await bob.locator('.vm:has-text("alice") .state[title="Микрофон выключен"]').waitFor(T);
+  // volumes: master + microphone from the call bar, one person from the tile
+  const vols = () => bob.evaluate(() => [...document.querySelectorAll('#tiles video')].map((v) => v.volume));
+  await bob.click('#k-vol');
+  await bob.fill('#pop input[aria-label="Громкость звонков"]', '40');
+  if (!await until(async () => (await vols()).includes(0.4))) throw new Error(`master volume not applied: ${await vols()}`);
+  await bob.click('#k-vol');
+  await bob.locator('.tile:has-text("alice") .vol').first().click();
+  await bob.fill('#pop input[aria-label="Громкость"]', '50');
+  if (!await until(async () => (await vols()).some((v) => Math.abs(v - 0.2) < 1e-9))) throw new Error(`per-person volume not applied: ${await vols()}`);
+  await alice.click('#k-vol'); await alice.fill('#pop input[aria-label="Громкость микрофона"]', '150');
+  if (await alice.evaluate(() => JSON.parse(localStorage.getItem('tavern-prefs')).micVol) !== 1.5) throw new Error('mic volume not saved');
+  const heard = () => bob.evaluate(async () => { const r = await window.__pcs[0].getStats(); let n = 0; r.forEach((x) => { if (x.type === 'inbound-rtp' && x.kind === 'audio') n = x.packetsReceived; }); return n; });
+  const before = await heard();
+  if (!await until(async () => await heard() > before + 20, 8000)) throw new Error('audio stopped flowing after the mic volume change');
+  await alice.click('#k-vol'); // closes the popover
   await alice.click('#c-leave');
   await bob.waitForFunction(() => document.querySelectorAll('#tiles .tile').length === 1, null, T);
 });
@@ -151,6 +166,15 @@ await step('settings: status and about reach others, light theme applies', async
   await alice.click('.snav button:text("Внешний вид")'); await alice.selectOption('.pane select', 'light');
   if (await alice.evaluate(() => document.documentElement.dataset.theme) !== 'light') throw new Error('theme not applied');
   await alice.selectOption('.pane select', 'dark');
+  // voice tab: mic test shows a level, the processing switches and the master volume are saved
+  await alice.click('.snav button:text("Голос")');
+  await alice.click('.pane button:text("Проверить микрофон")');
+  await alice.waitForFunction(() => parseFloat(document.querySelector('.meter i').style.width) > 0, null, { timeout: 10000 });
+  await alice.click('.pane button:text("Остановить проверку")');
+  await alice.locator('.pane button:text("Проверить микрофон")').waitFor(T);
+  await alice.uncheck('.pane label:has-text("Подавление эха") input'); await alice.fill('.pane input[aria-label="Громкость звонков"]', '70');
+  const saved = await alice.evaluate(() => JSON.parse(localStorage.getItem('tavern-prefs')));
+  if (saved.echo !== false || saved.outVol !== 0.7) throw new Error(`voice prefs not saved: ${JSON.stringify(saved)}`);
   await alice.click('dialog.wide button[title="Закрыть"]');
 });
 await step('search finds a message, jump lands on it, pin and unpin from the panel', async () => {

@@ -1,20 +1,58 @@
 import { h } from './dom.js';
+import { ibtn } from './state.js';
+
+let ac; // one AudioContext for the speaking detectors and the microphone gain
+const audioCtx = () => (ac ??= new AudioContext());
+const processing = (p) => ({ echoCancellation: p.echo ?? true, noiseSuppression: p.noise ?? true, autoGainControl: p.agc ?? true });
+
+// Microphone: the device -> a gain node (the "mic volume" slider) -> the stream that is sent. Also used by the settings mic test.
+export async function openMic(prefs) {
+  const audio = processing(prefs);
+  let raw;
+  try { raw = await navigator.mediaDevices.getUserMedia({ audio: prefs.mic ? { ...audio, deviceId: { exact: prefs.mic } } : audio }); }
+  catch (e) { if (!prefs.mic) throw e; raw = await navigator.mediaDevices.getUserMedia({ audio }); } // the chosen device is gone: use the default one
+  const ctx = audioCtx();
+  await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 500))]);
+  const gain = ctx.createGain(), out = ctx.createMediaStreamDestination(), src = ctx.createMediaStreamSource(raw);
+  out.channelCount = 1;
+  gain.gain.value = prefs.micVol ?? 1;
+  src.connect(gain); gain.connect(out);
+  const an = ctx.createAnalyser(), buf = new Uint8Array(512);
+  an.fftSize = 512;
+  gain.connect(an);
+  let last = JSON.stringify(audio);
+  return {
+    level() { // 0..1 loudness after the gain, for the settings meter
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += (v - 128) ** 2;
+      return Math.min(1, Math.sqrt(sum / buf.length) / 48);
+    },
+    stream: ctx.state === 'running' ? out.stream : raw, // a context the browser keeps suspended would send silence: then send the plain microphone
+    apply() {
+      gain.gain.value = prefs.micVol ?? 1;
+      const now = JSON.stringify(processing(prefs));
+      if (now !== last) { last = now; raw.getAudioTracks()[0]?.applyConstraints(processing(prefs)).catch(() => {}); }
+    },
+    stop() { raw.getTracks().forEach((t) => t.stop()); src.disconnect(); gain.disconnect(); },
+  };
+}
 
 // Voice/video/screen calls: one RTCPeerConnection per other participant (mesh), "perfect negotiation" so either side
 // may renegotiate at any time (adding a camera or a screen is just another track). The server only relays `sig` messages.
-export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking, prefs = {} }) {
+export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking, onVolume, prefs = {} }) {
   const c = { ch: 0, me: 0, ice: [], mic: null, cam: null, screen: null, mute: false, deaf: false, peers: new Map(), tiles: new Map() };
   const KIND = { cam: 'камера', screen: 'экран' };
-  let ac, timer;
+  let timer;
   const watched = new Map(); // tile key -> speaking detector
 
   function watch(key, stream, user) {
     if (watched.has(key) || !stream.getAudioTracks().length) return;
-    ac ??= new AudioContext();
-    ac.resume();
-    const an = ac.createAnalyser();
+    const ctx = audioCtx();
+    ctx.resume();
+    const an = ctx.createAnalyser();
     an.fftSize = 512;
-    ac.createMediaStreamSource(stream).connect(an);
+    ctx.createMediaStreamSource(stream).connect(an);
     watched.set(key, { an, buf: new Uint8Array(an.fftSize), user, on: false });
     timer ??= setInterval(poll, 120);
   }
@@ -45,7 +83,8 @@ export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking
       const video = h('video', { autoplay: true, playsInline: true, muted: local || c.deaf, srcObject: stream });
       t = { owner, local, kind, video, label: h('div', { className: 'label' }) };
       t.el = h('div', { className: 'tile', title: 'Развернуть на весь экран', onclick: () => t.el.requestFullscreen?.() },
-        video, h('div', { className: 'avatar', textContent: [...nameOf(owner)][0]?.toUpperCase() ?? '?' }), t.label);
+        video, h('div', { className: 'avatar', textContent: [...nameOf(owner)][0]?.toUpperCase() ?? '?' }), t.label,
+        local ? '' : ibtn('volume-2', (e) => { e.stopPropagation(); onVolume?.(owner, e.currentTarget); }, 'Громкость', 'vol'));
       c.tiles.set(key, t);
       output(t);
       tilesEl.append(t.el);
@@ -55,10 +94,10 @@ export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking
     label(t);
     return t;
   }
-  // per-person volume and the chosen speaker apply to every incoming stream of that person
+  // the master volume, the per-person volume and the chosen speaker apply to every incoming stream
   function output(t) {
     if (t.local) return;
-    t.video.volume = prefs.vol?.[t.owner] ?? 1;
+    t.video.volume = (prefs.outVol ?? 1) * (prefs.vol?.[t.owner] ?? 1); // both are 0..1, so the product is too
     if (prefs.speaker && t.video.setSinkId) t.video.setSinkId(prefs.speaker).catch(() => {});
   }
   function removeTile(key) { unwatch(key); c.tiles.get(key)?.el.remove(); c.tiles.delete(key); }
@@ -123,17 +162,13 @@ export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking
   async function join(ch, me, ice) {
     leave();
     Object.assign(c, { ch, me, ice });
-    let mic = null;
+    let pipe = null;
     if (navigator.mediaDevices?.getUserMedia) {
-      const audio = { echoCancellation: true, noiseSuppression: true };
-      try { mic = await navigator.mediaDevices.getUserMedia({ audio: prefs.mic ? { ...audio, deviceId: { exact: prefs.mic } } : audio }); }
-      catch {
-        try { if (prefs.mic) mic = await navigator.mediaDevices.getUserMedia({ audio }); else throw new Error('no mic'); } // the chosen device is gone: use the default one
-        catch { notify('Нет доступа к микрофону: вы будете только слушать'); }
-      }
+      try { pipe = await openMic(prefs); } catch { notify('Нет доступа к микрофону: вы будете только слушать'); }
     } else notify('Микрофон доступен только по HTTPS: вы будете только слушать');
-    if (c.ch !== ch) { mic?.getTracks().forEach((t) => t.stop()); return; } // left or switched while the permission prompt was open
-    c.mic = mic;
+    if (c.ch !== ch) { pipe?.stop(); return; } // left or switched while the permission prompt was open
+    c.pipe = pipe;
+    c.mic = pipe?.stream ?? null;
     micOn();
     if (c.mic) { tile('local-mic', me, c.mic, { local: true }); watch('local-mic', c.mic, me); }
     send({ t: 'vjoin', ch, mute: c.mute || c.deaf, deaf: c.deaf });
@@ -144,8 +179,8 @@ export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking
     if (!c.ch) return;
     if (tell) send({ t: 'vleave' });
     stop('screen'); stop('cam');
-    c.mic?.getTracks().forEach((t) => t.stop());
-    c.mic = null;
+    c.pipe?.stop();
+    c.pipe = c.mic = null;
     for (const id of [...c.peers.keys()]) dropPeer(id);
     removeTile('local-mic');
     c.ch = 0;
@@ -181,6 +216,7 @@ export function createCall({ send, tilesEl, nameOf, notify, onChange, onSpeaking
     join, leave, onSig,
     onPeers: (ids) => ids.forEach(makePeer),
     refreshOutput: () => c.tiles.forEach(output),
+    refreshMic: () => c.pipe?.apply(),
     onVoice: (ch, users) => { if (ch === c.ch) for (const id of [...c.peers.keys()]) if (!users.some((u) => u.id === id)) dropPeer(id); },
     toggleMute: () => { c.mute = !c.mute; micOn(); announce(); },
     toggleDeaf: () => { c.deaf = !c.deaf; micOn(); for (const t of c.tiles.values()) if (!t.local) t.video.muted = c.deaf; announce(); },

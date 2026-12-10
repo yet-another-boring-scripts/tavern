@@ -73,7 +73,17 @@
         <button type="button" id="b-emoji" class="ib" aria-label="Эмодзи" title="Эмодзи"><span class="ic" data-i="smile"></span></button>
       </div>
     </form>
-    <section id="call" hidden><div id="tiles"></div></section>
+    <section id="call" hidden>
+      <div id="tiles"></div>
+      <div id="callbar" role="toolbar" aria-label="Управление звонком">
+        <button id="k-mic" class="cb"><span class="ic" data-i="mic"></span><span>Микрофон</span></button>
+        <button id="k-deaf" class="cb"><span class="ic" data-i="headphones"></span><span>Звук</span></button>
+        <button id="k-cam" class="cb"><span class="ic" data-i="video"></span><span>Камера</span></button>
+        <button id="k-screen" class="cb"><span class="ic" data-i="monitor-up"></span><span>Показать экран</span></button>
+        <button id="k-vol" class="cb"><span class="ic" data-i="sliders-horizontal"></span><span>Громкость</span></button>
+        <button id="k-leave" class="cb danger"><span class="ic" data-i="phone-off"></span><span>Выйти</span></button>
+      </div>
+    </section>
   </main>
 
   <aside id="members" aria-label="Участники"></aside>

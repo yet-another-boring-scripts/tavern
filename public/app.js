@@ -3,7 +3,7 @@ import { renderMd } from './md.js';
 import { createCall } from './call.js';
 import {
   S, conn, hooks, send, user, nameOf, chan, guild, can, P, ROLE, STATUS, firstText, isDm, memberOf, reindex, muted, chanTitle, roleColor, presenceOf, mentionsMe, mdCtx, fmt, hhmm, bytes, fileUrl,
-  prefs, savePrefs, toast, btn, ibtn, icon, setIcon, badge, avatar, avatarOf, withDot, iconEl, paintName, uploadFile, closePop, openPop, openEmoji, contextMenu, popAt, menuItems,
+  prefs, savePrefs, toast, btn, ibtn, icon, setIcon, slider, badge, avatar, avatarOf, withDot, iconEl, paintName, uploadFile, closePop, openPop, openEmoji, contextMenu, popAt, menuItems,
 } from './state.js';
 import { openSettings, openServerSettings, openChannelSettings, openGroupDialog, renderFriends, profileCard, statusMenu, showPanel, hidePanel, onFound, onPins, onWebhooks, pendingFriends, refreshLive } from './dialogs.js';
 
@@ -273,9 +273,15 @@ function renderSide() {
 }
 
 function volumePop(anchor, uid) {
-  const r = h('input', { type: 'range', min: 0, max: 100, value: Math.round((prefs.vol[uid] ?? 1) * 100), 'aria-label': 'Громкость' });
-  r.oninput = () => { prefs.vol[uid] = r.value / 100; savePrefs(); call.refreshOutput(); };
-  openPop(anchor, [h('div', { className: 'prof' }, avatarOf(uid), h('b', { textContent: nameOf(uid) })), h('label', { className: 'dim' }, 'Громкость', r)]);
+  openPop(anchor, [h('div', { className: 'prof' }, avatarOf(uid), h('b', { textContent: nameOf(uid) })),
+    h('div', { className: 'pad' }, slider('Громкость', Math.round((prefs.vol[uid] ?? 1) * 100), 100, (v) => { prefs.vol[uid] = v; savePrefs(); call.refreshOutput(); }))]);
+}
+// the call volume button: microphone and master volume without opening the settings
+function callVolumePop(anchor) {
+  openPop(anchor, [h('div', { className: 'pad' },
+    slider('Громкость микрофона', Math.round(prefs.micVol * 100), 200, (v) => { prefs.micVol = v; savePrefs(); call.refreshMic(); }),
+    slider('Громкость звонков', Math.round(prefs.outVol * 100), 100, (v) => { prefs.outVol = v; savePrefs(); call.refreshOutput(); })),
+  btn('Все настройки звука', () => { closePop(); openSettings({ logout, tab: 'Голос' }); }, 'link')]);
 }
 
 function renderTitle() {
@@ -336,6 +342,7 @@ function renderMembers() {
 }
 hooks.profile = profileCard;
 hooks.refreshOutput = () => call.refreshOutput();
+hooks.refreshMic = () => call.refreshMic();
 
 // ---- dialogs: servers, channels, invite ----
 $('g-close').onclick = () => $('gd').close();
@@ -595,7 +602,7 @@ $('ttext').onkeydown = (e) => {
 
 // ---- voice and calls ----
 const call = createCall({
-  send, tilesEl: $('tiles'), nameOf, notify: toast, prefs,
+  send, tilesEl: $('tiles'), nameOf, notify: toast, prefs, onVolume: (uid, anchor) => volumePop(anchor, uid),
   onChange: () => { renderCall(); layout(); renderTitle(); if (!call.state.ch && chan(S.ch)?.kind === 'voice') selectChannel(firstText(S.guild), true); },
   onSpeaking: (uid, on) => {
     call.state.speaking ??= new Set();
@@ -617,12 +624,20 @@ function renderCall() {
   $('b-mic').classList.toggle('off', st.mute || st.deaf); $('b-deaf').classList.toggle('off', st.deaf);
   setIcon($('b-mic').firstElementChild, st.mute || st.deaf ? 'mic-off' : 'mic'); setIcon($('b-deaf').firstElementChild, st.deaf ? 'headphone-off' : 'headphones');
   $('b-mic').setAttribute('aria-pressed', String(!(st.mute || st.deaf))); $('b-deaf').setAttribute('aria-pressed', String(!st.deaf));
+  // the control bar under the call tiles mirrors the sidebar buttons, with words, so screen sharing is easy to find
+  for (const [side, bar, off, on] of [['b-mic', 'k-mic', 'Микрофон', 'Микрофон'], ['b-deaf', 'k-deaf', 'Звук', 'Звук'], ['c-cam', 'k-cam', 'Камера', 'Выключить камеру'], ['c-screen', 'k-screen', 'Показать экран', 'Остановить показ']]) {
+    for (const k of ['on', 'off']) $(bar).classList.toggle(k, $(side).classList.contains(k));
+    setIcon($(bar).firstElementChild, $(side).firstElementChild.dataset.i);
+    $(bar).lastElementChild.textContent = $(side).classList.contains('on') ? on : off;
+  }
 }
 $('b-mic').onclick = () => call.toggleMute();
 $('b-deaf').onclick = () => call.toggleDeaf();
 $('c-cam').onclick = () => call.toggleCam();
 $('c-screen').onclick = () => call.toggleScreen();
 $('c-leave').onclick = () => call.leave();
+for (const [id, fn] of [['k-mic', 'toggleMute'], ['k-deaf', 'toggleDeaf'], ['k-cam', 'toggleCam'], ['k-screen', 'toggleScreen'], ['k-leave', 'leave']]) $(id).onclick = () => call[fn]();
+$('k-vol').onclick = (e) => callVolumePop(e.currentTarget);
 
 // an incoming call in a DM or group: a banner with accept / decline
 let ringTimer;

@@ -2,8 +2,9 @@ import { $, h } from './dom.js';
 import { renderMd } from './md.js';
 import {
   S, hooks, send, user, nameOf, chan, guild, can, P, ROLE, PERM_NAMES, STATUS, isDm, chanTitle, presenceOf, mdCtx, fmt,
-  prefs, savePrefs, toast, btn, avatar, avatarOf, withDot, iconEl, uploadFile, openPop, closePop, modal, field,
+  prefs, savePrefs, toast, btn, avatar, avatarOf, withDot, iconEl, uploadFile, openPop, closePop, modal, field, slider,
 } from './state.js';
+import { openMic } from './call.js';
 
 // widgets that must follow server pushes while a dialog is open (sync / user events call refreshLive)
 const live = new Set();
@@ -128,7 +129,7 @@ export function profileCard(uid, anchor) {
 }
 
 // ---- settings: profile, look, notifications, voice, account ----
-export function openSettings({ logout }) {
+export function openSettings({ logout, tab = 'Профиль' }) {
   const pane = h('div', { className: 'pane' });
   const tabs = {
     'Профиль': profileTab, 'Внешний вид': lookTab, 'Уведомления': notifyTab, 'Голос': voiceTab, 'Аккаунт': () => accountTab(logout),
@@ -140,7 +141,7 @@ export function openSettings({ logout }) {
     pane.replaceChildren(...[].concat(tabs[name](d)));
   };
   nav.append(...Object.keys(tabs).map((k) => btn(k, () => show(k))));
-  show('Профиль');
+  show(tab);
 }
 
 function profileTab(d) {
@@ -173,17 +174,51 @@ function notifyTab() {
     h('small', { className: 'dim', textContent: !window.Notification ? 'Этот браузер не умеет показывать уведомления.' : Notification.permission === 'denied' ? 'Браузер запретил уведомления для этого сайта — разрешите их в его настройках.' : 'Каналы и серверы можно заглушить правой кнопкой мыши.' }));
 }
 
-function voiceTab() {
+function voiceTab(d) {
   const mic = h('select', {}), spk = h('select', {});
-  const body = section('Голос и звук', field('Микрофон', mic), window.HTMLMediaElement?.prototype.setSinkId ? field('Динамики', spk) : h('small', { className: 'dim', textContent: 'Выбор динамиков этот браузер не поддерживает.' }),
-    h('small', { className: 'dim', textContent: 'Микрофон применится при следующем входе в звонок. Громкость каждого человека — по клику на него в голосовом канале.' }));
-  mic.onchange = () => { prefs.mic = mic.value; savePrefs(); };
+  const meter = h('div', { className: 'meter', role: 'meter', 'aria-label': 'Уровень микрофона', 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i'));
+  const go = btn('Проверить микрофон', () => (test ? stopTest() : startTest()));
+  let test = null; // the running mic test: the opened microphone and the meter timer
+  const stopTest = () => {
+    if (!test) return;
+    clearInterval(test.timer); test.pipe.stop(); test = null;
+    meter.firstChild.style.width = '0'; go.textContent = 'Проверить микрофон';
+  };
+  const startTest = async () => {
+    go.disabled = true;
+    try {
+      const pipe = await openMic(prefs);
+      go.textContent = 'Остановить проверку';
+      test = { pipe, timer: setInterval(() => { if (!meter.isConnected) return stopTest(); const v = Math.round(pipe.level() * 100); meter.firstChild.style.width = `${v}%`; meter.setAttribute('aria-valuenow', v); }, 60) };
+    } catch { toast('Нет доступа к микрофону'); }
+    go.disabled = false;
+  };
+  d.addEventListener('close', stopTest);
+  const pct = (v) => Math.round(v * 100);
+  const micChanged = () => { savePrefs(); hooks.refreshMic?.(); test?.pipe.apply(); };
+  const toggle = (key, label, hint) => {
+    const i = h('input', { type: 'checkbox', checked: prefs[key], onchange: () => { prefs[key] = i.checked; micChanged(); } });
+    return h('label', { className: 'check' }, i, h('span', { className: 'opt' }, label, h('small', { className: 'dim', textContent: hint })));
+  };
+  mic.onchange = () => { prefs.mic = mic.value; savePrefs(); stopTest(); };
   spk.onchange = () => { prefs.speaker = spk.value; savePrefs(); hooks.refreshOutput?.(); };
   navigator.mediaDevices?.enumerateDevices().then((list) => {
     const fill = (sel, kind, cur) => sel.replaceChildren(h('option', { value: '', textContent: 'По умолчанию' }), ...list.filter((x) => x.kind === kind && x.deviceId && x.deviceId !== 'default').map((x, i) => h('option', { value: x.deviceId, textContent: x.label || `Устройство ${i + 1}`, selected: x.deviceId === cur })));
     fill(mic, 'audioinput', prefs.mic); fill(spk, 'audiooutput', prefs.speaker);
   }).catch(() => {});
-  return body;
+  return [
+    section('Устройства', field('Микрофон', mic), window.HTMLMediaElement?.prototype.setSinkId ? field('Динамики', spk) : h('small', { className: 'dim', textContent: 'Выбор динамиков этот браузер не поддерживает.' }),
+      h('small', { className: 'dim', textContent: 'Другой микрофон применится при следующем входе в звонок.' })),
+    section('Громкость',
+      slider('Громкость микрофона', pct(prefs.micVol), 200, (v) => { prefs.micVol = v; micChanged(); }),
+      slider('Громкость звонков', pct(prefs.outVol), 100, (v) => { prefs.outVol = v; savePrefs(); hooks.refreshOutput?.(); }),
+      h('div', { className: 'row' }, go, meter),
+      h('small', { className: 'dim', textContent: 'Громкость каждого человека — кнопка с динамиком на его плитке в звонке или клик по нему в голосовом канале.' })),
+    section('Обработка звука',
+      toggle('echo', 'Подавление эха', 'Не пускает ваши колонки обратно в микрофон. Если слушаете в наушниках, можно выключить.'),
+      toggle('noise', 'Шумоподавление', 'Убирает клавиатуру, вентилятор и фон.'),
+      toggle('agc', 'Автоматическая громкость', 'Браузер сам подтягивает тихую речь и сдерживает громкую.')),
+  ];
 }
 
 function accountTab(logout) {
