@@ -110,7 +110,7 @@ export function profileCard(uid, anchor) {
     if (can(gid, P.ROLES) && !mine && mem.role !== 'owner' && roles.length) {
       nodes.push(h('div', { className: 'group', textContent: 'Роли' }), ...roles.map((r) => {
         const has = mem.roles.includes(r.id);
-        return btn(`${has ? '✓ ' : ''}${r.name}`, () => { send({ t: 'roleset', role: r.id, user: uid, on: !has }); closePop(); }, has ? 'on' : '');
+        return btn(r.name, () => { send({ t: 'roleset', role: r.id, user: uid, on: !has }); closePop(); }, has ? 'on' : '');
       }));
     }
   }
@@ -255,7 +255,7 @@ export function openChannelSettings(chId) {
   if (!c?.guild) return;
   const name = h('input', { value: c.name, maxLength: 32 }), topic = h('input', { value: c.topic ?? '', maxLength: 120, placeholder: 'О чём этот канал' });
   const body = h('div', { className: 'settings-one' });
-  const d = modal(`${c.kind === 'voice' ? '🔊' : '#'} ${c.name}`, body, { wide: true });
+  const d = modal(`${c.kind === 'voice' ? 'Голосовой' : 'Текстовый'} канал · ${c.name}`, body, { wide: true });
   body.append(section('Канал', h('form', { className: 'col', onsubmit: (e) => { e.preventDefault(); send({ t: 'chedit', ch: chId, name: name.value, topic: topic.value }); toast('Сохранено'); } },
     field('Название', name), c.kind === 'text' ? field('Тема', topic) : '', h('button', { className: 'primary', textContent: 'Сохранить' }))));
   if (c.kind === 'text') {

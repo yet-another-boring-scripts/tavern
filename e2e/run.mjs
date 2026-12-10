@@ -123,7 +123,7 @@ await step('create a server, invite by code, join, create a voice channel', asyn
 await step('member list shows both, profile opens a DM', async () => {
   await alice.locator('#members .member:has-text("bob")').waitFor(T);
   await alice.click('#members .member:has-text("bob")'); await alice.click('#pop button:text("Написать")');
-  await alice.locator('#title-text:has-text("@ bob")').waitFor(T);
+  await alice.locator('#title-text:has-text("bob")').waitFor(T);
   await say(alice, 'psst');
   await bob.locator('#rail button[title="Личные сообщения"] .badge').waitFor(T);
   await bob.click('#rail button[title="Личные сообщения"]'); await bob.click('.ch.dm:has-text("alice")');
@@ -139,7 +139,7 @@ await step('voice: audio flows, camera and screen share appear remotely', async 
   if (!await until(async () => await bob.locator('.tile:has-text("камера")').count() && await bob.locator('.tile:has-text("экран")').count())) throw new Error('remote camera/screen tiles missing');
   await bob.locator('.vm:has-text("alice")').waitFor(T);
   await alice.click('#b-mic');
-  await bob.locator('.vm:has-text("alice") i[title="Микрофон выключен"]').waitFor(T);
+  await bob.locator('.vm:has-text("alice") .state[title="Микрофон выключен"]').waitFor(T);
   await alice.click('#c-leave');
   await bob.waitForFunction(() => document.querySelectorAll('#tiles .tile').length === 1, null, T);
 });

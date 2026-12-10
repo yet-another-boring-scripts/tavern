@@ -69,6 +69,15 @@ export function toast(t) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => { el.hidden = true; }, 4500);
 }
+// Lucide icons (public/icons/<name>.svg, all of them are shipped) painted as a CSS mask, so they take the text colour
+export function setIcon(el, name) {
+  el.dataset.i = name;
+  el.style.maskImage = el.style.webkitMaskImage = `url("icons/${name}.svg")`; // CSSOM, not a style attribute: allowed by the CSP
+  return el;
+}
+export const icon = (name, cls = '') => setIcon(h('span', { className: `ic ${cls}`.trim(), 'aria-hidden': 'true' }), name);
+export const ibtn = (name, onclick, title, cls = '') => h('button', { type: 'button', className: `ib ${cls}`.trim(), onclick, title, 'aria-label': title }, icon(name));
+for (const el of document.querySelectorAll('[data-i]')) setIcon(el, el.dataset.i);
 export const btn = (text, onclick, className = '', title = '') => h('button', { type: 'button', textContent: text, onclick, className, title, 'aria-label': title || text });
 export const badge = (n) => (n ? h('span', { className: 'badge', textContent: n > 99 ? '99+' : n }) : '');
 
@@ -122,10 +131,11 @@ export function contextMenu(el, build) {
 document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !pop.anchor?.contains(e.target)) closePop(); }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
 
+const TAB_ICONS = { 'Смайлы': 'smile', 'Жесты': 'hand', 'Сердца': 'heart', 'Животные': 'paw-print', 'Еда': 'utensils', 'Предметы': 'lightbulb', 'Символы': 'shapes' };
 export function openEmoji(anchor, pick) {
   const grid = h('div', { className: 'emoji-grid' });
   const show = (name) => grid.replaceChildren(...EMOJI_GROUPS[name].map((e) => btn(e, () => { closePop(); pick(e); }, 'emoji')));
-  const tabs = h('div', { className: 'emoji-tabs' }, ...Object.entries(EMOJI_GROUPS).map(([name, list]) => btn(list[0], () => show(name), 'emoji', name)));
+  const tabs = h('div', { className: 'emoji-tabs' }, ...Object.keys(EMOJI_GROUPS).map((name) => h('button', { type: 'button', className: 'ib', title: name, 'aria-label': name, onclick: () => show(name) }, icon(TAB_ICONS[name]))));
   show(Object.keys(EMOJI_GROUPS)[0]);
   openPop(anchor, [tabs, grid]);
 }
@@ -134,7 +144,7 @@ export function openEmoji(anchor, pick) {
 export function modal(title, body, { wide = false } = {}) {
   const d = h('dialog', { className: wide ? 'wide' : '' });
   const close = () => d.close();
-  d.append(h('header', { className: 'dhead' }, h('h3', { textContent: title }), btn('×', close, 'link', 'Закрыть')), ...[].concat(body));
+  d.append(h('header', { className: 'dhead' }, h('h3', { textContent: title }), ibtn('x', close, 'Закрыть')), ...[].concat(body));
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
   d.showModal();

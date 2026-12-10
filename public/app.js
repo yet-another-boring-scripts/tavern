@@ -3,7 +3,7 @@ import { renderMd } from './md.js';
 import { createCall } from './call.js';
 import {
   S, conn, hooks, send, user, nameOf, chan, guild, can, P, ROLE, STATUS, firstText, isDm, memberOf, reindex, muted, chanTitle, roleColor, presenceOf, mentionsMe, mdCtx, fmt, hhmm, bytes, fileUrl,
-  prefs, savePrefs, toast, btn, badge, avatar, avatarOf, withDot, iconEl, paintName, uploadFile, closePop, openPop, openEmoji, contextMenu, popAt, menuItems,
+  prefs, savePrefs, toast, btn, ibtn, icon, setIcon, badge, avatar, avatarOf, withDot, iconEl, paintName, uploadFile, closePop, openPop, openEmoji, contextMenu, popAt, menuItems,
 } from './state.js';
 import { openSettings, openServerSettings, openChannelSettings, openGroupDialog, renderFriends, profileCard, statusMenu, showPanel, hidePanel, onFound, onPins, onWebhooks, pendingFriends, refreshLive } from './dialogs.js';
 
@@ -206,7 +206,7 @@ function renderRail() {
       contextMenu(b, () => guildItems(g));
       return b;
     }),
-    railBtn('Создать или найти сервер', '+', false, () => $('gd').showModal()),
+    railBtn('Создать или найти сервер', icon('plus'), false, () => $('gd').showModal()),
   );
 }
 
@@ -237,12 +237,12 @@ function renderSide() {
   box.replaceChildren();
   if (!S.guild) {
     head.replaceChildren(h('span', { textContent: 'Личные сообщения' }));
-    box.append(h('button', { className: `ch friends${!S.ch ? ' on' : ''}`, onclick: () => selectChannel(0, true) }, h('span', { className: 'hash', textContent: '👥' }), 'Друзья', badge(pendingFriends())));
-    box.append(h('div', { className: 'group' }, h('span', { textContent: 'Личные сообщения' }), btn('+', openGroupDialog, 'mini', 'Создать группу')));
+    box.append(h('button', { className: `ch friends${!S.ch ? ' on' : ''}`, onclick: () => selectChannel(0, true) }, icon('users', 'hash'), 'Друзья', badge(pendingFriends())));
+    box.append(h('div', { className: 'group' }, h('span', { textContent: 'Личные сообщения' }), ibtn('plus', openGroupDialog, 'Создать группу', 'mini')));
     for (const c of S.channels.filter(isDm)) {
       const dm = c.kind === 'dm', u = S.unread[c.id];
       const row = h('button', { className: `ch dm${c.id === S.ch ? ' on' : ''}${u && !muted(c) ? ' unread' : ''}${muted(c) ? ' muted' : ''}`, onclick: () => selectChannel(c.id) },
-        dm ? withDot(c.peer) : h('span', { className: 'avatar sm group', textContent: '👥' }),
+        dm ? withDot(c.peer) : h('span', { className: 'avatar sm group' }, icon('users')),
         h('span', { className: 'cname' }, chanTitle(c), dm && user(c.peer)?.custom ? h('small', { textContent: user(c.peer).custom }) : ''), muted(c) ? '' : badge(u?.m));
       contextMenu(row, () => chanItems(c));
       box.append(row);
@@ -251,20 +251,20 @@ function renderSide() {
     return;
   }
   const g = guild(S.guild);
-  head.replaceChildren(h('button', { className: 'guild-btn', onclick: (e) => openPop(e.currentTarget, menuItems(guildItems(g))) }, h('span', { textContent: g.name }), h('span', { textContent: '▾' })));
+  head.replaceChildren(h('button', { className: 'guild-btn', onclick: (e) => openPop(e.currentTarget, menuItems(guildItems(g))) }, h('span', { textContent: g.name }), icon('chevron-down')));
   const chans = S.channels.filter((c) => c.guild === S.guild);
   for (const cat of [...new Set(chans.map((c) => c.cat))]) {
-    box.append(h('div', { className: 'group' }, h('span', { textContent: cat }), can(S.guild, P.CHANNELS) ? btn('+', () => openMk(cat, S.guild), 'mini', `Создать канал в «${cat}»`) : ''));
+    box.append(h('div', { className: 'group' }, h('span', { textContent: cat }), can(S.guild, P.CHANNELS) ? ibtn('plus', () => openMk(cat, S.guild), `Создать канал в «${cat}»`, 'mini') : ''));
     for (const c of chans.filter((x) => x.cat === cat)) {
       const u = S.unread[c.id], mt = muted(c);
       const row = h('div', { className: `chrow${c.id === S.ch ? ' on' : ''}${u && !mt ? ' unread' : ''}${mt ? ' muted' : ''}`, title: c.topic || '' },
-        h('button', { className: 'ch', onclick: () => (c.kind === 'voice' ? joinVoice(c.id) : selectChannel(c.id)) }, h('span', { className: 'hash', textContent: c.kind === 'voice' ? '🔊' : '#' }), c.name, mt ? '' : badge(u?.m)),
-        can(S.guild, P.CHANNELS) ? btn('⚙', () => openChannelSettings(c.id), 'mini cfg', `Настройки канала ${c.name}`) : '');
+        h('button', { className: 'ch', onclick: () => (c.kind === 'voice' ? joinVoice(c.id) : selectChannel(c.id)) }, icon(c.kind === 'voice' ? 'volume-2' : 'hash', 'hash'), h('span', { className: 'cname', textContent: c.name }), mt ? '' : badge(u?.m)),
+        can(S.guild, P.CHANNELS) ? ibtn('settings', () => openChannelSettings(c.id), `Настройки канала ${c.name}`, 'mini cfg') : '');
       contextMenu(row, () => chanItems(c));
       box.append(row);
       if (c.kind === 'voice') for (const v of S.voice[c.id] ?? []) {
         const vm = h('button', { className: `vm${call.state.speaking?.has(v.id) ? ' speaking' : ''}`, 'data-uid': v.id, onclick: (e) => v.id !== S.me.id && volumePop(e.currentTarget, v.id) },
-          avatarOf(v.id, 'sm'), h('span', { textContent: nameOf(v.id) }), v.deaf ? h('i', { textContent: '🙉', title: 'Звук отключён' }) : v.mute ? h('i', { textContent: '🔇', title: 'Микрофон выключен' }) : '');
+          avatarOf(v.id, 'sm'), h('span', { textContent: nameOf(v.id) }), v.deaf ? Object.assign(icon('headphone-off', 'state'), { title: 'Звук отключён' }) : v.mute ? Object.assign(icon('mic-off', 'state'), { title: 'Микрофон выключен' }) : '');
         box.append(vm);
       }
     }
@@ -280,11 +280,11 @@ function volumePop(anchor, uid) {
 
 function renderTitle() {
   const c = chan(S.ch), voice = c?.kind === 'voice', inCall = !!c && call.state.ch === c.id;
-  $('title-text').textContent = !c ? (S.guild ? '' : 'Друзья') : isDm(c) ? `@ ${chanTitle(c)}` : `${voice ? '🔊' : '#'} ${c.name}`;
+  $('title-text').replaceChildren(...(!c ? (S.guild ? [] : [icon('users'), 'Друзья']) : isDm(c) ? [icon('at-sign'), chanTitle(c)] : [icon(voice ? 'volume-2' : 'hash'), c.name]));
   $('topic').textContent = c?.topic ?? '';
-  $('b-call').hidden = !isDm(c); $('b-call').textContent = inCall ? '📵' : '📞'; $('b-call').title = inCall ? 'Выйти из звонка' : 'Позвонить';
+  $('b-call').hidden = !isDm(c); setIcon($('b-call').firstElementChild, inCall ? 'phone-off' : 'phone'); $('b-call').title = inCall ? 'Выйти из звонка' : 'Позвонить';
   $('b-gdm').hidden = c?.kind !== 'gdm';
-  $('b-pins').hidden = $('search').hidden = !c || voice;
+  $('b-pins').hidden = $('search-box').hidden = !c || voice;
   $('b-members').hidden = !S.guild;
   $('b-members').setAttribute('aria-pressed', String(S.showMembers));
 }
@@ -384,24 +384,24 @@ function msgEl(m, prev, inThread) {
   const grouped = prev && prev.user === m.user && !m.ref && m.ts - prev.ts < 300000;
   const c = chan(m.ch), gid = c?.guild ?? 0, u = user(m.user);
   const body = h('div', { className: 'body' });
-  if (m.ref) body.append(h('button', { className: 'ref', title: 'Перейти к сообщению', onclick: () => jumpTo(m.ch, m.ref.id) }, h('b', { textContent: nameOf(m.ref.user) }), ` ${m.ref.text}`));
+  if (m.ref) body.append(h('button', { className: 'ref', title: 'Перейти к сообщению', onclick: () => jumpTo(m.ch, m.ref.id) }, icon('corner-up-right'), h('b', { textContent: nameOf(m.ref.user) }), ` ${m.ref.text}`));
   if (!grouped) body.append(h('div', { className: 'head' },
     paintName(h('b', { className: 'who', textContent: nameOf(m.user), onclick: (e) => profileCard(m.user, e.currentTarget) }), m.user, gid),
-    u?.bot ? h('span', { className: 'bot-tag', textContent: 'БОТ' }) : '', h('time', { textContent: fmt(m.ts) }), m.pinned ? h('span', { className: 'pinned', title: 'Закреплено', textContent: '📌' }) : ''));
+    u?.bot ? h('span', { className: 'bot-tag', textContent: 'БОТ' }) : '', h('time', { textContent: fmt(m.ts) }), m.pinned ? icon('pin', 'pinned') : ''));
   if (S.editing === m.id) body.append(editBox(m));
   else if (m.text) body.append(h('div', { className: `text${JUMBO.test(m.text) ? ' jumbo' : ''}` }, renderMd(m.text, mdCtx), m.edited ? h('span', { className: 'edited', textContent: ' (изменено)', title: fmt(m.edited) }) : ''));
   for (const f of m.files ?? []) body.append(fileEl(f));
   const rx = Object.entries(m.rx ?? {});
   if (rx.length) body.append(h('div', { className: 'rx' }, ...rx.map(([e, users]) => h('button', { className: `pill${users.includes(S.me.id) ? ' mine' : ''}`, title: users.map(nameOf).join(', '), textContent: `${e} ${users.length}`, onclick: () => send({ t: 'react', id: m.id, emoji: e }) }))));
-  if (!inThread && m.n) body.append(btn(`Ветка: ${m.n}`, () => openThread(m), 'link thread-link'));
+  if (!inThread && m.n) body.append(h('button', { type: 'button', className: 'thread-link', onclick: () => openThread(m) }, icon('messages-square'), `${m.n} ${m.n === 1 ? 'ответ' : 'ответов'} в ветке`));
   const canPin = c && (!gid || can(gid, P.MESSAGES));
   const tools = h('div', { className: 'tools' },
-    btn('🙂', (e) => openEmoji(e.currentTarget, (em) => send({ t: 'react', id: m.id, emoji: em })), '', 'Добавить реакцию'),
-    inThread ? '' : btn('↩', () => { S.reply = m; renderReply(); $('text').focus(); }, '', 'Ответить'),
-    inThread ? '' : btn('🧵', () => openThread(m), '', 'Ветка'),
-    canPin ? btn('📌', () => send({ t: 'pin', id: m.id, on: !m.pinned }), '', m.pinned ? 'Открепить' : 'Закрепить') : '',
-    m.user === S.me.id ? btn('✎', () => { S.editing = m.id; rerender(); }, '', 'Изменить') : '',
-    m.user === S.me.id || (gid && can(gid, P.MESSAGES)) ? btn('🗑', () => { if (confirm('Удалить сообщение?')) send({ t: 'del', id: m.id }); }, '', 'Удалить') : '');
+    ibtn('smile-plus', (e) => openEmoji(e.currentTarget, (em) => send({ t: 'react', id: m.id, emoji: em })), 'Добавить реакцию'),
+    inThread ? '' : ibtn('reply', () => { S.reply = m; renderReply(); $('text').focus(); }, 'Ответить'),
+    inThread ? '' : ibtn('messages-square', () => openThread(m), 'Ветка'),
+    canPin ? ibtn(m.pinned ? 'pin-off' : 'pin', () => send({ t: 'pin', id: m.id, on: !m.pinned }), m.pinned ? 'Открепить' : 'Закрепить') : '',
+    m.user === S.me.id ? ibtn('pencil', () => { S.editing = m.id; rerender(); }, 'Изменить') : '',
+    m.user === S.me.id || (gid && can(gid, P.MESSAGES)) ? ibtn('trash-2', () => { if (confirm('Удалить сообщение?')) send({ t: 'del', id: m.id }); }, 'Удалить', 'danger') : '');
   return h('div', { className: `msg${grouped ? ' grouped' : ''}${mentionsMe(m) ? ' mention' : ''}${m.pinned ? ' pin' : ''}`, 'data-id': m.id },
     grouped ? h('time', { className: 'gutter', textContent: hhmm(m.ts) }) : h('span', { className: 'gutter' }, avatarOf(m.user)), body, tools);
 }
@@ -556,12 +556,12 @@ function addFiles(list) {
   renderChips();
 }
 function renderChips() {
-  $('chips').replaceChildren(...S.files.map((f, i) => h('span', { className: 'chip' }, `${f.name} · ${bytes(f.size)}`, btn('×', () => { S.files.splice(i, 1); renderChips(); }, 'mini', `Убрать ${f.name}`))));
+  $('chips').replaceChildren(...S.files.map((f, i) => h('span', { className: 'chip' }, `${f.name} · ${bytes(f.size)}`, ibtn('x', () => { S.files.splice(i, 1); renderChips(); }, `Убрать ${f.name}`, 'mini'))));
 }
 function renderReply() {
   const bar = $('replybar');
   bar.hidden = !S.reply;
-  bar.replaceChildren(...(S.reply ? [h('span', {}, 'Ответ для ', h('b', { textContent: nameOf(S.reply.user) })), btn('×', () => { S.reply = null; renderReply(); }, 'mini', 'Отменить ответ')] : []));
+  bar.replaceChildren(...(S.reply ? [h('span', {}, 'Ответ для ', h('b', { textContent: nameOf(S.reply.user) })), ibtn('x', () => { S.reply = null; renderReply(); }, 'Отменить ответ', 'mini')] : []));
 }
 
 async function sendMain() {
@@ -612,8 +612,10 @@ function renderCall() {
   const st = call.state, c = chan(st.ch);
   $('callinfo').hidden = !st.ch;
   if (st.ch) { $('callname').textContent = `${isDm(c) ? 'Звонок' : 'Голос'}: ${chanTitle(c)}`; $('callname').onclick = () => hooks.openChannel(c.guild, c.id); }
-  $('c-cam').className = st.cam ? 'on' : ''; $('c-screen').className = st.screen ? 'on' : '';
-  $('b-mic').className = st.mute || st.deaf ? 'off' : ''; $('b-deaf').className = st.deaf ? 'off' : '';
+  $('c-cam').classList.toggle('on', !!st.cam); $('c-screen').classList.toggle('on', !!st.screen);
+  setIcon($('c-cam').firstElementChild, st.cam ? 'video-off' : 'video'); setIcon($('c-screen').firstElementChild, st.screen ? 'monitor-off' : 'monitor-up');
+  $('b-mic').classList.toggle('off', st.mute || st.deaf); $('b-deaf').classList.toggle('off', st.deaf);
+  setIcon($('b-mic').firstElementChild, st.mute || st.deaf ? 'mic-off' : 'mic'); setIcon($('b-deaf').firstElementChild, st.deaf ? 'headphone-off' : 'headphones');
   $('b-mic').setAttribute('aria-pressed', String(!(st.mute || st.deaf))); $('b-deaf').setAttribute('aria-pressed', String(!st.deaf));
 }
 $('b-mic').onclick = () => call.toggleMute();
@@ -629,7 +631,7 @@ function ring({ ch, from }) {
   if (!c || from === S.me.id || call.state.ch === ch || S.pref === 'dnd' || muted(c)) return;
   const bar = $('ring');
   bar.hidden = false;
-  bar.replaceChildren(h('span', {}, '📞 ', h('b', { textContent: nameOf(from) }), ` звонит${c.kind === 'gdm' ? ` в «${chanTitle(c)}»` : ''}`),
+  bar.replaceChildren(h('span', {}, icon('phone-incoming'), h('b', { textContent: nameOf(from) }), ` звонит${c.kind === 'gdm' ? ` в «${chanTitle(c)}»` : ''}`),
     btn('Принять', () => { bar.hidden = true; hooks.openChannel(0, ch); joinVoice(ch); }, 'primary'), btn('Отклонить', () => { bar.hidden = true; }));
   clearTimeout(ringTimer);
   ringTimer = setTimeout(() => { bar.hidden = true; }, 30000);

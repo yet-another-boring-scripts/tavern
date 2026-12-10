@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFileSync, readdirSync, mkdirSync, createReadStream, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdirSync, createReadStream, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
@@ -10,9 +10,10 @@ import { makeExtra } from './extra.mjs';
 
 const scrypt = promisify(scryptCb);
 const PUB = fileURLToPath(new URL('./public/', import.meta.url));
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' };
 const CSP = "default-src 'self'; connect-src 'self' ws: wss:; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'";
 const DEFAULT_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+const ASSET_RE = /^(icons\/[a-z0-9-]+\.svg|fonts\/[\w-]+\.woff2)$/;
 const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'audio/mpeg', 'audio/ogg', 'audio/webm', 'audio/wav']);
 const MAX_VOICE = 8; // shortcut: mesh WebRTC, every peer uploads to every other; use an SFU for bigger rooms
 const MAX_FILE = 8 << 20;
@@ -96,8 +97,9 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE, tu
       if (req.method === 'POST' && path.startsWith('/hook/')) return await ex.hook(req, res, path.split('/')[2]);
     } catch (e) { console.error(e); return void res.writeHead(500).end('error'); }
     const name = path.slice(1) || 'index.html';
-    if (req.method !== 'GET' || !files.has(name)) return void res.writeHead(404).end('not found');
-    res.writeHead(200, { 'content-type': TYPES[name.split('.').pop()], 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' });
+    const asset = ASSET_RE.test(name) && existsSync(PUB + name); // icons/ and fonts/ are too many to list in `files`, and never change
+    if (req.method !== 'GET' || !(asset || files.has(name))) return void res.writeHead(404).end('not found');
+    res.writeHead(200, { 'content-type': TYPES[name.split('.').pop()], 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'cache-control': asset ? 'public, max-age=86400' : 'no-cache' });
     res.end(readFileSync(PUB + name));
   });
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });

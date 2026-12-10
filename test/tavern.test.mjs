@@ -288,4 +288,8 @@ test('serves the client with a CSP and 404s unknown paths', async () => {
   assert.equal((await fetch(`${S.http}/../server.mjs`)).status, 404);
   assert.equal((await fetch(`${S.http}/server.mjs`)).status, 404);
   assert.equal((await fetch(`${S.http}/icon-192.png`)).headers.get('content-type'), 'image/png');
+  const ic = await fetch(`${S.http}/icons/mic.svg`);
+  assert.equal(ic.status, 200); assert.equal(ic.headers.get('content-type'), 'image/svg+xml');
+  assert.equal((await fetch(`${S.http}/fonts/inter-latin-wght-normal.woff2`)).headers.get('content-type'), 'font/woff2');
+  for (const bad of ['icons/nope.svg', 'icons/..%2fserver.mjs', 'icons/LICENSE', 'fonts/x.svg']) assert.equal((await fetch(`${S.http}/${bad}`)).status, 404, bad);
 });

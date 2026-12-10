@@ -6,7 +6,7 @@
 <title>Tavern</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
-<meta name="theme-color" content="#1b1d21">
+<meta name="theme-color" content="#16181d">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -33,16 +33,16 @@
       <div id="callinfo" hidden>
         <div id="callname"></div>
         <div id="callbtns">
-          <button id="c-cam" title="Включить камеру">Камера</button>
-          <button id="c-screen" title="Показать экран">Экран</button>
-          <button id="c-leave" class="danger" title="Выйти из звонка">Выйти</button>
+          <button id="c-cam" class="ib" title="Включить камеру" aria-label="Включить камеру"><span class="ic" data-i="video"></span></button>
+          <button id="c-screen" class="ib" title="Показать экран" aria-label="Показать экран"><span class="ic" data-i="monitor-up"></span></button>
+          <button id="c-leave" class="ib danger" title="Выйти из звонка" aria-label="Выйти из звонка"><span class="ic" data-i="phone-off"></span></button>
         </div>
       </div>
       <div id="me">
         <button id="me-card" class="who" aria-label="Статус" title="Сменить статус"><span id="me-av"></span><span class="names"><b id="me-name"></b><small id="me-status"></small></span></button>
-        <button id="b-mic" aria-label="Микрофон" title="Микрофон">🎤</button>
-        <button id="b-deaf" aria-label="Звук" title="Звук">🎧</button>
-        <button id="b-settings" aria-label="Настройки" title="Настройки">⚙</button>
+        <button id="b-mic" class="ib" aria-label="Микрофон" title="Микрофон"><span class="ic" data-i="mic"></span></button>
+        <button id="b-deaf" class="ib" aria-label="Звук" title="Звук"><span class="ic" data-i="headphones"></span></button>
+        <button id="b-settings" class="ib" aria-label="Настройки" title="Настройки"><span class="ic" data-i="settings"></span></button>
       </div>
     </div>
   </aside>
@@ -51,26 +51,26 @@
     <header id="title">
       <h2 id="title-text"></h2><span id="topic"></span>
       <div id="tools">
-        <button id="b-call" class="link" hidden title="Позвонить" aria-label="Позвонить">📞</button>
-        <button id="b-gdm" class="link" hidden title="Участники группы" aria-label="Участники группы">👥</button>
-        <button id="b-pins" class="link" hidden title="Закреплённые" aria-label="Закреплённые сообщения">📌</button>
-        <input id="search" type="search" placeholder="Поиск" aria-label="Поиск по сообщениям" maxlength="100" hidden>
-        <button id="b-members" class="link" aria-pressed="true">Участники</button>
+        <button id="b-call" class="ib" hidden title="Позвонить" aria-label="Позвонить"><span class="ic" data-i="phone"></span></button>
+        <button id="b-gdm" class="ib" hidden title="Участники группы" aria-label="Участники группы"><span class="ic" data-i="user-plus"></span></button>
+        <button id="b-pins" class="ib" hidden title="Закреплённые" aria-label="Закреплённые сообщения"><span class="ic" data-i="pin"></span></button>
+        <label id="search-box" hidden><span class="ic" data-i="search"></span><input id="search" type="search" placeholder="Поиск" aria-label="Поиск по сообщениям" maxlength="100"></label>
+        <button id="b-members" class="ib" aria-pressed="true" title="Список участников" aria-label="Список участников"><span class="ic" data-i="users"></span></button>
       </div>
     </header>
     <div id="ring" hidden></div>
     <section id="friends" hidden></section>
     <section id="msgs" aria-live="polite"></section>
-    <button id="jump" hidden>Вы смотрите старые сообщения. Перейти к последним ↓</button>
+    <button id="jump" hidden>Вы смотрите старые сообщения. Перейти к последним</button>
     <div id="typing" aria-live="polite"></div>
     <form id="composer">
       <div id="replybar" hidden></div>
       <div id="chips"></div>
       <div id="cbox">
-        <button type="button" id="b-attach" aria-label="Прикрепить файл" title="Прикрепить файл">+</button>
+        <button type="button" id="b-attach" class="ib" aria-label="Прикрепить файл" title="Прикрепить файл"><span class="ic" data-i="circle-plus"></span></button>
         <input type="file" id="file" multiple hidden>
         <textarea id="text" rows="1" maxlength="4000" aria-label="Сообщение"></textarea>
-        <button type="button" id="b-emoji" aria-label="Эмодзи" title="Эмодзи">🙂</button>
+        <button type="button" id="b-emoji" class="ib" aria-label="Эмодзи" title="Эмодзи"><span class="ic" data-i="smile"></span></button>
       </div>
     </form>
     <section id="call" hidden><div id="tiles"></div></section>
@@ -79,12 +79,12 @@
   <aside id="members" aria-label="Участники"></aside>
 
   <aside id="panel" hidden>
-    <header><span id="panel-title"></span><button id="p-close" class="link" aria-label="Закрыть">Закрыть</button></header>
+    <header><span id="panel-title"></span><button id="p-close" class="ib" aria-label="Закрыть" title="Закрыть"><span class="ic" data-i="x"></span></button></header>
     <section id="panel-body"></section>
   </aside>
 
   <aside id="thread" hidden>
-    <header><span>Ветка</span><button id="t-close" class="link" aria-label="Закрыть ветку">Закрыть</button></header>
+    <header><span>Ветка</span><button id="t-close" class="ib" aria-label="Закрыть ветку" title="Закрыть ветку"><span class="ic" data-i="x"></span></button></header>
     <section id="tmsgs"></section>
     <form id="tcomposer"><textarea id="ttext" rows="1" maxlength="4000" placeholder="Ответить в ветке" aria-label="Ответ в ветке"></textarea></form>
   </aside>
