@@ -105,7 +105,7 @@ function on(m) {
       if (m.users.length) S.voice[m.ch] = m.users; else delete S.voice[m.ch];
       call.onVoice(m.ch, m.users); renderSide(); break;
     case 'ring': ring(m); break;
-    case 'vpeers': call.onPeers(m.peers); break;
+    case 'vpeers': call.state.ice = m.ice ?? call.state.ice; call.onPeers(m.peers); break;
     case 'vkick': call.leave(false); toast('Вы зашли в звонок с другого устройства'); break;
     case 'sig': call.onSig(m.from, m.d); break;
   }

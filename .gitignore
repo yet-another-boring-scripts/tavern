@@ -4,3 +4,4 @@ run/
 .env
 client/*.local.cmd
 .prefix
+turn/tavern-turn

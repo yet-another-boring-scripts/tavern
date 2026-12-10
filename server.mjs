@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFileSync, readdirSync, mkdirSync, createReadStream, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { openDb, newInvite, TEXT_CAT, VOICE_CAT } from './db.mjs';
@@ -28,8 +28,14 @@ const int = (x) => (Number.isInteger(x) ? x : 0);
 const inList = (a) => a.map(() => '?').join(',');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // no '-': escaping it outside a class is a syntax error under the u flag
 
-export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } = {}) {
+export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE, turn = null } = {}) {
   mkdirSync(join(dataDir, 'files'), { recursive: true });
+  // TURN with a shared secret (the `turn/` server checks the same HMAC): every login gets its own credentials that expire in a day
+  const iceList = () => {
+    if (!turn) return ice;
+    const username = String(Math.floor(Date.now() / 1000) + 86400);
+    return [...ice, { urls: turn.urls, username, credential: createHmac('sha1', turn.secret).update(username).digest('base64') }];
+  };
   const db = openDb(join(dataDir, 'tavern.db'));
   const q = (sql) => db.prepare(sql);
   const fileAt = (id) => join(dataDir, 'files', id);
@@ -206,7 +212,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
     const ids = new Set(channels.map((c) => c.id));
     const mutes = q('select kind, id from mutes where user = ?').all(me);
     return {
-      me: brief(me), pref: q('select status from users where id = ?').get(me).status, guilds, channels, members, roles, friends, users: briefs(uids), ice,
+      me: brief(me), pref: q('select status from users where id = ?').get(me).status, guilds, channels, members, roles, friends, users: briefs(uids), ice: iceList(),
       presence: Object.fromEntries(online().map((id) => [id, presence(id)]).filter(([, st]) => st !== 'offline')),
       voice: Object.fromEntries([...voice.keys()].filter((ch) => ids.has(ch)).map((ch) => [ch, voiceList(ch)])),
       unread: unreadFor(me, ws.user.name, channels),
@@ -465,7 +471,7 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
         room.set(me, ws);
         ws.voice = c.id;
         ws.vs = { mute: !!m.mute, deaf: !!m.deaf };
-        send(ws, { t: 'vpeers', ch: c.id, peers });
+        send(ws, { t: 'vpeers', ch: c.id, peers, ice: iceList() }); // fresh credentials: a tab can be open for days
         voiceEvent(c.id);
         if (!c.guild && !peers.length) emit(c, { t: 'ring', ch: c.id, from: me }); // the first one into a DM call rings the others
         break;
@@ -509,8 +515,8 @@ export function createApp({ dataDir = 'data', invite = '', ice = DEFAULT_ICE } =
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { INVITE = '', PORT = '8790', DATA_DIR = 'data', ICE_JSON } = process.env;
+  const { INVITE = '', PORT = '8790', DATA_DIR = 'data', ICE_JSON, TURN_URLS, TURN_SECRET } = process.env;
   if (!INVITE) { console.error('Set INVITE in .env: the code people need to register'); process.exit(1); }
-  const app = createApp({ dataDir: DATA_DIR, invite: INVITE, ice: ICE_JSON ? JSON.parse(ICE_JSON) : DEFAULT_ICE });
+  const app = createApp({ dataDir: DATA_DIR, invite: INVITE, ice: ICE_JSON ? JSON.parse(ICE_JSON) : DEFAULT_ICE, turn: TURN_URLS && TURN_SECRET ? { urls: TURN_URLS.split(',').map((u) => u.trim()), secret: TURN_SECRET } : null });
   app.server.listen(Number(PORT), '0.0.0.0', () => console.log(`tavern on :${PORT}`));
 }

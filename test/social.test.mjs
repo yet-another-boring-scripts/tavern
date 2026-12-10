@@ -264,3 +264,18 @@ test('mutes, mark all read and password change', async () => {
   again.send({ t: 'login', name: 'pleb', pass: 'newsecret1' });
   assert.equal((await again.next('ready')).me.name, 'Pleb');
 });
+
+test('turn: every snapshot and call join carries expiring HMAC credentials', async () => {
+  const { createHmac } = await import('node:crypto');
+  const T = await boot({ turn: { urls: ['turn:203.0.113.5:3478?transport=udp'], secret: 's3cret' } });
+  try {
+    const a = await signup('Turner', T);
+    const t = a.snap.ice.find((x) => x.username);
+    assert.deepEqual(t.urls, ['turn:203.0.113.5:3478?transport=udp']);
+    assert.ok(Number(t.username) > Date.now() / 1000 + 80000);
+    assert.equal(t.credential, createHmac('sha1', 's3cret').update(t.username).digest('base64'));
+    a.send({ t: 'vjoin', ch: a.snap.channels.find((c) => c.kind === 'voice').id });
+    assert.ok((await a.next('vpeers')).ice.some((x) => x.username));
+    assert.ok(!(await su('Plain')).snap.ice.some((x) => x.username), 'no TURN entry when it is not configured');
+  } finally { T.app.close(); }
+});
